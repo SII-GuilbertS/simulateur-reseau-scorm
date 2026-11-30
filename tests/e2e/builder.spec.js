@@ -25,12 +25,17 @@ const SCENARIOS = [
   { name: 'reseau-college', startScore: 0, mastery: 60 },
 ];
 
-/* Sous file://, l'export élève tente de relire son propre index.html : Chrome le refuse
-   et le code l'attend (.catch). C'est la seule erreur console tolérée. */
+/* Erreurs console tolérées :
+   - sous file://, l'export élève tente de relire son propre index.html : Chrome le refuse et le code
+     l'attend (.catch) ;
+   - une page web en Mode HTML est affichée dans un cadre isolé : Chrome signale les scripts et les
+     fenêtres qu'il y bloque, ce qui est le résultat voulu. */
 const isExpectedConsoleError = (msg) => {
   const url = msg.location().url || '';
   const text = msg.text();
-  return (text.startsWith("Access to fetch at 'file:") && text.includes("/index.html' from origin 'null'"))
+  return text.startsWith("Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed")
+    || (text.startsWith('Blocked opening ') && text.includes('request was made in a sandboxed frame'))
+    || (text.startsWith("Access to fetch at 'file:") && text.includes("/index.html' from origin 'null'"))
     || (text.startsWith('Failed to load resource') && url.startsWith('file:') && url.endsWith('/index.html'));
 };
 
@@ -296,6 +301,99 @@ test.describe('Import et export de chaque scénario', () => {
       texts: Object.keys(network.texts || {}).length,
     });
     expect(counts.frames).toBeGreaterThan(0);
+  });
+});
+
+/* Page en Mode HTML d'un scénario partagé : balises, fichier du serveur, caractères que String.replace
+   interprète (« $' »…), balises fermantes qui couperaient le <script> de l'export, et du code qui ne
+   doit jamais s'exécuter (script, gestionnaire onerror, fin de script suivie d'un script). */
+const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const PAGE_HTML = [
+  '<!DOCTYPE html><html><body>',
+  '<h2 id="titre">Intranet du lycée</h2>',
+  '<p id="tarifs">Tarifs : 5$ $$ $& $\' $1</p>',
+  '<img id="logo" src="files/logo.png" alt="logo">',
+  '<img src="data:image/png;base64,AAAA" alt="" onerror="parent.__pirate=1;document.body.textContent=\'PIRATE\'">',
+  '<a id="externe" href="http://exemple.invalid/">Lien externe</a>',
+  '<script>document.getElementById("titre").textContent="PIRATE";parent.__pirate=2</script>',
+  '<!-- </script><script>window.__pirate=3</script> -->',
+  '</body></html>',
+].join('\n');
+
+function scenarioPageHtml() {
+  const data = readScenario('reseau-entreprise');
+  const server = Object.values(data.network.devs).find((d) => d.name === 'Serveur');
+  server.http = { on: true, title: 'Intranet', content: PAGE_HTML, htmlMode: true };
+  server.serverFiles = { 'logo.png': { name: 'logo.png', type: 'image/png', data: PIXEL, size: 70 } };
+  return { name: 'page-html.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) };
+}
+
+const serverContent = (scope) => scope.locator('body').evaluate(
+  () => Object.values(S.devs).find((d) => d.name === 'Serveur').http.content);
+
+/* PC-Alice ouvre la page du serveur : elle est rendue dans un cadre isolé, sans rien exécuter.
+   Rend le document affiché, pour comparer les vues entre elles. */
+async function checkPageHtml(scope) {
+  const win = await deskBrowse(scope, 'PC-Alice', '192.168.1.100');
+  await expect(win.locator('.bpage h1')).toHaveText('Intranet');
+  const frame = win.locator('iframe.bframe');
+  await expect(frame).toHaveAttribute('sandbox', '');
+  expect((await frame.boundingBox()).height).toBeGreaterThanOrEqual(120);
+
+  const doc = win.frameLocator('iframe.bframe');
+  await expect(doc.locator('#tarifs')).toHaveText('Tarifs : 5$ $$ $& $\' $1');
+  await expect.poll(() => doc.locator('img').evaluateAll((l) => l.every((i) => i.complete))).toBe(true);
+  await expect.poll(() => doc.locator('#logo').evaluate((i) => i.naturalWidth)).toBe(1);
+
+  // Un lien ne fait pas sortir de la page simulée.
+  await doc.locator('#externe').click();
+  await expect(doc.locator('#titre')).toHaveText('Intranet du lycée');
+  await expect(doc.locator('body')).not.toContainText('PIRATE');
+
+  expect(await scope.locator('body').evaluate(() => window.__pirate)).toBeUndefined();
+  await expect(scope.locator('#titre, #logo, #externe')).toHaveCount(0);   // rien dans la page de l'activité
+  return frame.evaluate((f) => f.srcdoc);
+}
+
+test.describe('Page web en Mode HTML', () => {
+  test('le professeur (vue Test) et l\'élève voient la même page, avec l\'image, sans exécuter de script', async ({ page }, info) => {
+    await page.goto(BUILDER_URL);
+    await importScenarioFile(page, scenarioPageHtml());
+    await page.locator('#btn-sim').click();
+    const professeur = await checkPageHtml(page);
+    expect(professeur).toContain(PIXEL);
+
+    const file = await exportFile(page, 'html', info.outputPath('page-html.html'));
+    await page.goto(pathToFileURL(file).href);
+    expect(await serverContent(page)).toBe(PAGE_HTML);
+    expect(await checkPageHtml(page)).toBe(professeur);
+
+    // Sans le Mode HTML, le contenu reste un texte : aucune balise n'est interprétée.
+    await page.evaluate(() => { Object.values(S.devs).find((d) => d.name === 'Serveur').http.htmlMode = false; });
+    const win = await deskBrowse(page, 'PC-Alice', '192.168.1.100');
+    await expect(win.locator('iframe')).toHaveCount(0);
+    await expect(win.locator('.bpage p')).toContainText('<h2 id="titre">Intranet du lycée</h2>');
+    expect(await page.evaluate(() => window.__pirate)).toBeUndefined();
+  });
+
+  test('le contenu de la page arrive intact dans le package SCORM et dans l\'aperçu élève', async ({ page, problems }, info) => {
+    await page.goto(BUILDER_URL);
+    await importScenarioFile(page, scenarioPageHtml());
+
+    const pending = page.waitForEvent('popup');
+    await menu(page, 'mi-preview');
+    const preview = await pending;
+    await watch(preview, problems);
+    await preview.waitForLoadState();
+    expect(await serverContent(preview)).toBe(PAGE_HTML);
+    expect(await preview.evaluate(() => window.__pirate)).toBeUndefined();
+    await preview.close();
+
+    const zip = await exportFile(page, 'scorm', info.outputPath('page-html.zip'));
+    const sco = await openInLms(page, zip);
+    await studentScore(sco, 0);
+    expect(await serverContent(sco)).toBe(PAGE_HTML);
+    await checkPageHtml(sco);
   });
 });
 

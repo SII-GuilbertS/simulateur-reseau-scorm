@@ -213,32 +213,6 @@ function clearAll(){
   }
 }
 
-// Navigateur du bureau d'un appareil : bc est la zone où la page s'affiche.
-function browGo(devId,url,bc){
-  if(!devId){bc.innerHTML='<div class="berr">⚠️ Choisissez un appareil source.</div>';return;}
-  if(!url){bc.innerHTML='<div class="berr">⚠️ Entrez une URL.</div>';return;}
-  var res=simHTTP(devId,url);
-  if(res.domain&&res.ip)addLog('DNS '+res.domain+' → '+res.ip,'info');
-  var srcIP2=(mainIface(S.devs[devId])||{}).ip||S.devs[devId].name;
-  if(res.ok){
-    bc.innerHTML='<div class="bpage">'+
-      '<div class="bmeta">'+(res.domain?'🌐 '+esc(res.domain)+' ('+esc(res.ip)+') — ':'')+
-      'Serveur : '+esc(res.server)+'</div>'+
-      '<h1>'+esc(res.title)+'</h1>'+
-      '<p>'+esc(res.content).replace(/\n/g,'<br>')+'</p></div>';
-    addLog('HTTP '+url+' depuis '+S.devs[devId].name+' : 200 OK','ok');
-    addPacket('HTTP GET',srcIP2,res.ip,'GET '+url+' → 200 OK',true);
-    
-    if(res.path)animPath(res.path);
-    if(res.domain)checkDynamicObjective('dns_success',{from:S.devs[devId]?S.devs[devId].name:'',fromId:devId,domain:res.domain});
-    checkDynamicObjective('http_success',{from:S.devs[devId]?S.devs[devId].name:'',fromId:devId,url:url});
-  } else {
-    bc.innerHTML='<div class="berr">❌ '+esc(url)+'<br><br>'+esc(res.reason)+'</div>';
-    addLog('HTTP '+url+' ÉCHEC : '+res.reason,'err');
-    addPacket('HTTP GET',srcIP2,'?','GET '+url+' → '+res.reason,false);
-  }
-}
-
 function updScore(){document.getElementById('hdr-score').textContent='📊 Score : '+S.score+' / 100';}
 
 function saveTopology(){
