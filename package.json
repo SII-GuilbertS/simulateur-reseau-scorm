@@ -1,0 +1,11 @@
+{
+  "name": "atelier-reseau",
+  "version": "2.2.0",
+  "private": true,
+  "description": "Atelier Réseau (simulateur réseau IPv4 pédagogique). Pas de dépendance : ce fichier ne sert qu'aux commandes ci-dessous.",
+  "scripts": {
+    "test": "node tests/sim-tests.js && node tests/plateforme-tests.js",
+    "build:plateforme": "python tools/build_plateforme.py",
+    "deploy:plateforme": "npm test && node ../plateforme-profs/scripts/deployer-outil.mjs deployer ."
+  }
+}

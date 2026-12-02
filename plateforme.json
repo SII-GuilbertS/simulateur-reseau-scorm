@@ -1,0 +1,11 @@
+{
+  "id": "reseau",
+  "nom": "Atelier Réseau",
+  "version": "2.2.0",
+  "entree": "dist/reseau.html",
+  "lecteur": "dist/eleve.html",
+  "fichiers": ["dist/reseau.html", "dist/eleve.html"],
+  "type_projet": "atelier-reseau",
+  "version_schema": 1,
+  "exports": ["iframe", "html", "scorm"]
+}

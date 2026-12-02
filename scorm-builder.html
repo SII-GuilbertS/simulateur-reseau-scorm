@@ -5963,6 +5963,7 @@ var GenModule = (function() {
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       URL.revokeObjectURL(url);
       bldNotif('📦 SCORM généré — importez le ZIP dans Moodle','ok');
+      exportDone('scorm');
     }).catch(function(e){ bldNotif('❌ Erreur ZIP : '+e.message,'err'); });
   }
 
@@ -6003,18 +6004,29 @@ var GenModule = (function() {
     a.download = 'activite-reseau-test-'+(new Date().toISOString().slice(0,10))+'.html';
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    exportDone('html');
     bldNotif('🧪 HTML exporté — '+nbDevs+' appareil'+(nbDevs>1?'s':'')+', clé session : '+uniqueKey.slice(-8),'ok');
   }
 
-  function exportScenario() {
+  /* Le scénario tel qu'il s'écrit dans un fichier .json (aussi enregistré sur la plateforme, voir src/plateforme.js). */
+  function scenarioObject() {
     var net = SimModule.getState();
     var cfg = EvalModule.getConfig();
-    var scenario = {
+    return {
       version: 1,
       createdAt: new Date().toISOString(),
       network: { devs: net.devs, links: net.links, nid: net.nid, frames: S.frames||{}, texts: S.texts||{} },
       activity: cfg
     };
+  }
+
+  /* Signale à la plateforme (si elle est là) qu'une copie vient d'être faite ; sans effet hors plateforme. */
+  function exportDone(type) {
+    try { if(typeof window.SIM_EXPORT_HOOK === 'function') window.SIM_EXPORT_HOOK(type); } catch(e) {}
+  }
+
+  function exportScenario() {
+    var scenario = scenarioObject();
     var json = JSON.stringify(scenario, null, 2);
     var blob = new Blob([json], {type:'application/json'});
     var url = URL.createObjectURL(blob);
@@ -6419,7 +6431,7 @@ var GenModule = (function() {
     bldNotif((corrige?'🔑 Corrigé':'📄 Énoncé')+' ouvert — utilisez Ctrl+P pour imprimer ou générer un PDF','ok');
   }
 
-  return { generate: generate, generateHtml: generateHtml, previewAsStudent: previewAsStudent, exportScenario: exportScenario, importScenario: importScenario,
+  return { scenarioObject: scenarioObject, generate: generate, generateHtml: generateHtml, previewAsStudent: previewAsStudent, exportScenario: exportScenario, importScenario: importScenario,
            applyScenario: function(sc, msg){ try{ _applyScenario(sc, msg); return true; }catch(ex){ bldNotif('❌ '+ex.message,'err'); return false; } },
            updateSummary: updateSummary, generateEnonce: generateEnonce,
            generateCorrige: function(){ generateEnonce(true); } };
