@@ -1,7 +1,8 @@
 {
   "id": "reseau",
   "nom": "Atelier Réseau",
-  "version": "2.2.0",
+  "version": "2.2.1",
+  "nouveautes": "La fenêtre d'un appareil ne passe plus sous le bandeau et reste toujours fermable.",
   "entree": "dist/reseau.html",
   "lecteur": "dist/eleve.html",
   "fichiers": ["dist/reseau.html", "dist/eleve.html"],
