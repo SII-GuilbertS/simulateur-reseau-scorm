@@ -175,7 +175,7 @@ change, mettre à jour le hook en plus de cette documentation.
 
 **À lancer après chaque modification du moteur.**
 
-## Tests navigateur : `npm --prefix tests/e2e test` → 77 tests
+## Tests navigateur : `npm --prefix tests/e2e test` → 79 tests
 
 Suite Playwright dans `tests/e2e/` (`npm --prefix tests/e2e ci` la première fois), avec le Chrome du
 poste. Elle couvre ce que `sim-tests.js` n'exécute pas : import et export depuis l'interface du builder,
@@ -207,6 +207,11 @@ Un double-clic sur un appareil ouvre son bureau : une fenêtre flottante avec le
 (`deskApps`) : Invite de commandes, Navigateur et Paramètres réseau sur les postes et serveurs, WiFi sur un poste
 relié à une box, Serveur web, Serveur DNS et Serveur DHCP sur un serveur, Administration (WiFi et DHCP) et
 Routage sur la box, Routage sur un routeur.
+
+**Placement** : une fenêtre de bureau reste toujours sous le bandeau du haut (`deskTop`) — le bandeau passe devant
+elle, sa croix deviendrait inaccessible. `deskFit` la ramène entière dans l'écran (et la raccourcit s'il le faut) à
+l'ouverture, au retour depuis le dock et quand l'écran change de taille ; le glisser (`deskDrag`) applique la même
+limite en haut et à droite.
 
 **Où il s'ouvre** : partout, par double-clic (`deskDblCheck` dans `devMD` : deux appuis à moins de 450 ms sur le
 même appareil ; un appui qui bouge de moins de 3 px ne déplace rien, et un glisser terminé ne compte pas comme

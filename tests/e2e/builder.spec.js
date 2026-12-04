@@ -1662,6 +1662,61 @@ async function openStudentExport(page, info, scenario) {
   await studentScore(page, 0);
 }
 
+/* La fenêtre d'un bureau reste sous le bandeau du haut : sinon sa croix devient inaccessible. */
+async function deskStaysReachable(page, deviceName) {
+  const win = await openDeskApp(page, deviceName, 'Invite de commandes');
+  const bar = win.locator('.dwin-t');
+  const headerBottom = await page.evaluate(() => document.querySelector('.hdr').getBoundingClientRect().bottom);
+  const visibleBelowHeader = async () => {
+    const box = await win.boundingBox();
+    const view = page.viewportSize();
+    expect(box.y).toBeGreaterThanOrEqual(headerBottom - 0.5);
+    expect(box.y + box.height).toBeLessThanOrEqual(view.height + 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(view.width + 0.5);
+  };
+
+  // Glissée tout en haut de l'écran
+  const t = await bar.boundingBox();
+  await page.mouse.move(t.x + 30, t.y + t.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(t.x + 30, 0, { steps: 8 });
+  await page.mouse.up();
+  await visibleBelowHeader();
+
+  // Écran plus petit après l'ouverture (rotation, plein écran quitté, cadre d'un LMS)
+  const t2 = await bar.boundingBox();
+  await page.mouse.move(t2.x + 30, t2.y + t2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(900, 700, { steps: 8 });
+  await page.mouse.up();
+  await page.setViewportSize({ width: 1000, height: 360 });
+  await expect.poll(async () => { const b = await win.boundingBox(); return b.y + b.height; }).toBeLessThanOrEqual(360.5);
+  await visibleBelowHeader();
+
+  // Ouverte directement sur un petit écran, puis fermée par la croix (vrai clic)
+  await win.locator('.dw-x').click({ timeout: 5000 });
+  await expect(win).toHaveCount(0);
+  const again = await openDeskApp(page, deviceName, 'Invite de commandes');
+  const b = await again.boundingBox();
+  expect(b.y).toBeGreaterThanOrEqual(headerBottom - 0.5);
+  expect(b.y + b.height).toBeLessThanOrEqual(360.5);
+  await again.locator('.dw-x').click({ timeout: 5000 });
+  await expect(again).toHaveCount(0);
+}
+
+test.describe('Fenêtre du bureau : toujours fermable', () => {
+  test('chez l\'élève : jamais sous le bandeau, ramenée à l\'écran, la croix répond', async ({ page }, info) => {
+    await openStudentExport(page, info, 'reseau-maison');
+    await deskStaysReachable(page, 'PC-Bureau');
+  });
+
+  test('dans le builder, vue Test : même règle', async ({ page }) => {
+    await openBuilderWith(page, 'reseau-maison');
+    await page.locator('#btn-sim').click();
+    await deskStaysReachable(page, 'PC-Bureau');
+  });
+});
+
 test.describe('Souris sur le schéma', () => {
   test('palette : un appareil glissé est créé à l\'endroit du dépôt, sélectionné, sa fiche ouverte (builder)', async ({ page }) => {
     await page.goto(BUILDER_URL);
