@@ -7768,13 +7768,18 @@ var WizardUI=(function(){
   }
   function reroll(){st.seed++;render();}
   function create(){
-    var sc=JSON.parse(JSON.stringify(st.result));
-    if(st.mode==='new'){
+    var sc=JSON.parse(JSON.stringify(st.result)),mode=st.mode;
+    // Qui suit l'exercice enregistré pose lui-même la question avant de remplacer le travail
+    if(typeof window.SIM_CONFIRM_REPLACE==='function'){window.SIM_CONFIRM_REPLACE(function(){apply(sc,mode);});return;}
+    if(mode==='new'){
       var busy=Object.keys(S.devs||{}).length||(EvalModule.getConfig().objectives||[]).length;
       if(busy&&!confirm('Remplacer le réseau et l\'évaluation en cours par cette nouvelle activité ?\n\n'+
         'Enregistrez d\'abord le scénario actuel (☰ Menu › Enregistrer) si vous voulez le garder.'))return;
     }
-    if(GenModule.applyScenario(sc,(st.mode==='new'?'✨ Activité créée : ':'🔀 Variante créée : ')+sc.activity.title)){
+    apply(sc,mode);
+  }
+  function apply(sc,mode){
+    if(GenModule.applyScenario(sc,(mode==='new'?'✨ Activité créée : ':'🔀 Variante créée : ')+sc.activity.title)){
       projectReplaced();
       close();
     }
@@ -7968,7 +7973,7 @@ window.addEventListener('load', function() {
 
   // Fermer ou recharger sans avoir enregistré le travail : le navigateur demande confirmation
   window.addEventListener('beforeunload', function(e){
-    if(!hasUnsavedWork()) return;
+    if(!(typeof window.SIM_UNSAVED_HOOK === 'function' ? window.SIM_UNSAVED_HOOK() : hasUnsavedWork())) return;
     e.preventDefault();
     e.returnValue = '';   // texte imposé par le navigateur ; l'invite suffit
   });
@@ -8016,7 +8021,7 @@ window.addEventListener('load', function() {
     if(b)b.textContent=document.fullscreenElement?'⤡ Fenêtre':'⤢ Plein écran';
   });
 
-  addLog('🔧 Atelier Réseau : dessinez le réseau corrigé ici, ajoutez objectifs et pannes (🎯 Évaluation, Ctrl+2), puis exportez (☰ Menu). Pour reprendre un travail : ☰ Menu › Ouvrir.','info');
+  addLog(window.SIM_ACCUEIL || '🔧 Atelier Réseau : dessinez le réseau corrigé ici, ajoutez objectifs et pannes (🎯 Évaluation, Ctrl+2), puis exportez (☰ Menu). Pour reprendre un travail : ☰ Menu › Ouvrir.','info');
   markSaved();   // builder vierge : rien à enregistrer tant que rien n'est fait
   ctlRefresh();
 });

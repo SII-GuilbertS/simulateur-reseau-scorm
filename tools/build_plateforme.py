@@ -2,8 +2,8 @@
 """
 build_plateforme.py — Produit les deux pages déployées sur la plateforme des profs (dossier dist/, non versionné).
 
-  dist/reseau.html  l'éditeur : scorm-builder.html + sginfo-adapter.js + src/plateforme.js
-                    (menu ☰ : Enregistrer sur mon espace, Mes scénarios, Publier (iframe)).
+  dist/reseau.html  l'éditeur : scorm-builder.html + sginfo-adapter.js + src/barre.js (barre commune) +
+                    src/plateforme.js (son branchement sur l'outil).
                     Sans l'adaptateur (fichier ouvert hors ligne), il se comporte comme scorm-builder.html.
   dist/eleve.html   la page élève du lecteur : le gabarit élève (STUDENT_TEMPLATE, décodé) + src/lecteur.js
                     (lit exercices/<id>.json à côté de la page ; lecture seule).
@@ -47,12 +47,14 @@ def construire():
     builder = lire(os.path.join(ROOT, 'scorm-builder.html'))
 
     # ── Éditeur
+    barre_js = lire(os.path.join(ROOT, 'src', 'barre.js'))
     plateforme_js = lire(os.path.join(ROOT, 'src', 'plateforme.js'))
     editeur = builder.replace('<head>', '<head>\n<script src="/sginfo-adapter.js"></script>', 1)
     if '/sginfo-adapter.js' not in editeur:
         raise SystemExit('❌ <head> introuvable dans scorm-builder.html')
-    ajout = ('\n<script>window.SIM_PLATEFORME = {versionOutil: %s};</script>\n<script id="plateforme-reseau">\n%s\nPlateformeReseau.brancher();\n</scr' 'ipt>\n'
-             % (json.dumps(version), plateforme_js.replace('</script', PROTEGE)))
+    ajout = ('\n<script>window.SIM_PLATEFORME = {versionOutil: %s};</script>\n<script id="barre-commune">\n%s\n</scr' 'ipt>\n'
+             '<script id="plateforme-reseau">\n%s\nPlateformeReseau.brancher();\n</scr' 'ipt>\n'
+             % (json.dumps(version), barre_js.replace('</script', PROTEGE), plateforme_js.replace('</script', PROTEGE)))
     editeur = avant_derniere_balise(editeur, '</body>', ajout)
 
     # ── Page élève : gabarit décodé

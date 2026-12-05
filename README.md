@@ -234,11 +234,12 @@ Guide de prise en main pour les **élèves** : interface, fiche et bureau des ap
 | `tests/sim-tests.js` | Suite de tests unitaires Node.js |
 | `tests/e2e/` | Tests du builder et des exports dans Chrome (Playwright) |
 | `tools/validate.py` | Validation des scénarios JSON |
-| `src/plateforme.js` | Menu ☰ « Mon espace » (enregistrer, mes scénarios, publier) : ajouté seulement à `dist/reseau.html` |
+| `src/barre.js` | Barre commune des outils de la plateforme (indépendante du simulateur) : ajoutée seulement à `dist/reseau.html` |
+| `src/plateforme.js` | Branchement d'Atelier Réseau sur cette barre : ajouté seulement à `dist/reseau.html` |
 | `src/lecteur.js` | Page élève du lecteur : lit `exercices/<id>.json` (ajouté seulement à `dist/eleve.html`) |
 | `tools/build_plateforme.py` | Produit `dist/reseau.html` et `dist/eleve.html` pour la plateforme |
 | `plateforme.json`, `package.json` | Contrat de déploiement et commandes `npm test` / `npm run deploy:plateforme` |
-| `tests/plateforme-tests.js` | Tests du branchement sur la plateforme (Node, sans navigateur) |
+| `tests/barre-tests.js`, `tests/plateforme-tests.js` | Tests de la barre commune et du branchement sur la plateforme (Node, sans navigateur) |
 
 **Modifier le moteur et régénérer :**
 ```bash
@@ -257,13 +258,17 @@ Atelier Réseau reste **autonome** : `scorm-builder.html` s'ouvre toujours en fi
 
 ```powershell
 python tools/build_plateforme.py      # écrit dist/reseau.html (éditeur) et dist/eleve.html (page élève) ; dist/ n'est pas versionné
-npm test                              # moteur (453 tests) + branchement plateforme (build compris)
+npm test                              # moteur (453 tests) + barre commune + branchement plateforme (build compris)
 npm --prefix tests/e2e test           # + parcours dans Chrome (plateforme.spec.js : fausse plateforme locale)
 npm run deploy:plateforme             # tests, puis ..\plateforme-profs\scripts\deployer-outil.mjs deployer .
 node ..\plateforme-profs\scripts\deployer-outil.mjs deployer . --simulation   # montre ce qui partirait, sans rien envoyer
 ```
 
-- **Éditeur (`dist/reseau.html`)** : `scorm-builder.html` + `<script src="/sginfo-adapter.js">` + `src/plateforme.js`. Quand l'adaptateur est là (page ouverte depuis la plateforme), le menu ☰ gagne un bloc « Mon espace (plateforme) » : **☁️ Enregistrer sur mon espace**, **📚 Mes scénarios…** (ouvrir, supprimer) et **🔗 Publier (iframe)…** (lien et code iframe). Le projet enregistré est `{outil: 'reseau', version_schema: 1, titre, outil_version, donnees}`, où `donnees` est le scénario `.json` habituel (« 💾 Enregistrer » reste un fichier local) ; le titre est celui de l'activité. Un clic sur l'exercice dans « Mes travaux » ouvre l'éditeur avec `?exercice=<id>`. Messages en français pour une connexion perdue, un exercice modifié ailleurs (on peut écraser) ou une plateforme injoignable. Supprimer prévient que le lien iframe cessera de fonctionner (corbeille de 30 jours). « Nouveau », « Ouvrir », l'assistant et « Variante » détachent le travail de l'exercice enregistré : l'enregistrement suivant en crée un autre.
+- **Éditeur (`dist/reseau.html`)** : `scorm-builder.html` + `<script src="/sginfo-adapter.js">` + `src/barre.js` + `src/plateforme.js`. Quand l'adaptateur est là (page ouverte depuis la plateforme), une barre remplace l'en-tête : **← Mes travaux** · Atelier Réseau · **nom du projet** (le titre de l'activité, modifiable) · état · **Enregistrer** · **Partager** · **⋯**. Dessous reste la ligne de travail : annuler, rétablir, les trois vues, aperçu élève.
+  - **Enregistrer** : les états vont de « Pas encore enregistré » à « ✓ Enregistré » ; renommer un projet enregistré n'enregistre que le nom (le reste n'est pas publié, le lien élèves ne change pas). Un projet modifié ailleurs demande avant d'écraser ; déconnecté, le travail reste à l'écran et « Se reconnecter » s'ouvre dans un nouvel onglet.
+  - **Partager** : copier l'iframe ou le lien élèves (projet enregistré ; ils montrent la version enregistrée) ; télécharger le HTML ou le SCORM (possible sans enregistrer : ce qui est à l'écran), avec la date du dernier export.
+  - **⋯** : Nouveau projet, Dupliquer (« Copie de … », avec son propre lien), Ouvrir un fichier, Télécharger une copie (.json), puis assistant, variante, énoncé (et sa case « plan d'adressage »), corrigé enseignant, plein écran. Un fichier ouvert, l'assistant et « Variante » donnent un nouveau projet : l'exercice enregistré n'est jamais écrasé. Quitter avec du travail non enregistré propose « Annuler », « Quitter sans enregistrer », « Enregistrer et quitter ».
+  - Les exercices se retrouvent et se suppriment dans « Mes travaux » (la liste interne « Mes scénarios » n'existe plus) ; un clic y ouvre l'éditeur avec `?exercice=<id>`. Le projet enregistré est `{outil: 'reseau', version_schema: 1, titre, outil_version, donnees}`, où `donnees` est le scénario `.json` habituel. Si la barre ne peut pas s'afficher, l'éditeur reste celui du fichier autonome, avec un message.
 - **Exports HTML et SCORM** : une fois l'export fait, l'éditeur appelle `SGINFO.exportFait(id, type, modifie, versionOutil)`, pour que « Mes travaux » indique la date de la copie et signale celles qui viennent d'une version plus ancienne de l'outil. Les copies restent figées : après un correctif, le prof les refait ; l'iframe, elle, est à jour tout de suite.
 - **Page élève (`dist/eleve.html`)** : le gabarit élève habituel + `src/lecteur.js`. Sur le lecteur (`/reseau/?exercice=<id>`), elle lit `exercices/<id>.json` à côté d'elle (le scénario, tel quel) et ouvre l'activité comme l'export HTML. Elle ne contacte jamais la plateforme, ne crée aucun compte et ne stocke rien sur le serveur ; la reprise du travail de l'élève reste dans son navigateur, sous une clé qui ne change que si son réseau de départ change (appareils, liaisons, réglages, cadres et textes, pannes) : l'élève repart alors de ce nouveau départ. Réenregistrer, renommer ou revoir consignes, objectifs et barème conserve son travail. Lien sans identifiant ou exercice supprimé : message en français.
 - **Corriger l'outil** : monter `version` dans `plateforme.json` **et** `package.json` (un test vérifie qu'elles sont égales), renseigner `nouveautes` (une phrase pour les profs), puis `npm run deploy:plateforme`. Identifiants SFTP dans le `.env` de la plateforme, jamais dans le chat.

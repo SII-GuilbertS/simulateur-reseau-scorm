@@ -2,8 +2,8 @@
  * plateforme-tests.js — Branchement d'Atelier Réseau sur la plateforme des profs.
  * Usage : node tests/plateforme-tests.js   (aussi lancé par `npm test`)
  *
- * Teste sans navigateur : src/plateforme.js (enregistrer, ouvrir, supprimer, publier, suivi des exports, messages
- * d'erreur), src/lecteur.js (page élève), la construction de dist/ et le contrat plateforme.json.
+ * Teste sans navigateur : src/plateforme.js (le branchement de la barre sur Atelier Réseau ; la barre elle-même est
+ * testée par tests/barre-tests.js), src/lecteur.js (page élève), la construction de dist/ et le contrat plateforme.json.
  * Le moteur lui-même est testé par tests/sim-tests.js (le nombre de ses tests ne change pas : le hook pre-commit l'exige).
  */
 'use strict';
@@ -29,60 +29,43 @@ function egal(a, b, msg) {
 }
 function vrai(c, msg) { if (!c) throw new Error(msg || 'faux'); }
 
-/* ── Doublures : SGINFO, builder, interface ─────────────────────────────── */
-function erreur(msg, plus) { return Object.assign(new Error(msg), plus || {}); }
-
-function faux(opts) {
-  opts = opts || {};
-  const appels = [];
-  const sgi = {
-    appels,
-    enregistrer(projet, options) {
-      appels.push(['enregistrer', projet, options]);
-      if (opts.echecEnregistrer && !(options && options.ecraser)) return Promise.reject(opts.echecEnregistrer);
-      return Promise.resolve({ id: projet.id || 'abc123', modifie: '2026-11-20 10:00:00', publie: opts.publie !== false });
-    },
-    liste(outil) { appels.push(['liste', outil]); return opts.echecListe ? Promise.reject(opts.echecListe) : Promise.resolve(opts.projets || []); },
-    ouvrir(id) { appels.push(['ouvrir', id]); return Promise.resolve(opts.projet || { id, titre: 'Mon réseau', modifie: '2026-11-19 08:00:00', donnees: SC }); },
-    supprimer(id) { appels.push(['supprimer', id]); return Promise.resolve({}); },
-    publier(id) { appels.push(['publier', id]); return Promise.resolve({ lien: 'https://lecteur.exemple/reseau/?exercice=' + id, iframe: '<iframe src="x"></iframe>', publie: opts.publie !== false }); },
-    exportFait(id, type, modifie, version) { appels.push(['exportFait', id, type, modifie, version]); return opts.echecExport ? Promise.reject(erreur('x')) : Promise.resolve({ le: 'maintenant', en_retard: false }); },
-    estConnecte() { return Promise.resolve(opts.connecte !== false); },
-    urlConnexion() { return 'https://app/connexion.php'; }
-  };
-  const etatBuilder = { nonEnregistre: !!opts.nonEnregistre, marques: 0, appliques: [], refuse: !!opts.refuseApplique };
-  const builder = {
-    scenario: () => SC,
-    appliquer(sc, msg) { etatBuilder.appliques.push([sc, msg]); return !etatBuilder.refuse; },
-    marquerEnregistre() { etatBuilder.marques++; etatBuilder.nonEnregistre = false; },
-    nonEnregistre: () => etatBuilder.nonEnregistre
-  };
-  const dits = { infos: [], erreurs: [], questions: [], listes: [], publications: [] };
-  const ui = {
-    info: (t) => dits.infos.push(t),
-    erreur: (t, g) => dits.erreurs.push([t, g]),
-    confirmer: (t) => { dits.questions.push(t); return opts.reponse !== false; },
-    liste: (p) => dits.listes.push(p),
-    publication: (p) => dits.publications.push(p),
-    oublierAdresse: () => { dits.adressesOubliees = (dits.adressesOubliees || 0) + 1; }
-  };
-  return { sgi, builder, ui, dits, etatBuilder };
-}
+/* ── Doublure : la page de l'éditeur, juste ce que le branchement lui demande ── */
 const SC = { version: 1, network: { devs: { a: {} }, links: [], nid: 2 }, activity: { title: 'Réseau du collège', objectives: [] } };
 
 const P = require(path.join(ROOT, 'src', 'plateforme.js'));
 const L = require(path.join(ROOT, 'src', 'lecteur.js'));
-const ctrlDe = (f, v) => P.creerControleur(f.sgi, f.builder, f.ui, v === undefined ? '2.2.0' : v);
 
-console.log('\n── plateforme.js : fonctions pures ──');
+function page(opts) {
+  opts = opts || {};
+  const vu = { notifs: [], avertis: [], lances: [], corrige: 0, saisies: 0, ajoutes: [] };
+  const noeud = () => ({ remove() { vu.ajoutes.splice(vu.ajoutes.indexOf(this), 1); }, classList: { add() {} } });
+  const champs = {
+    'ev-title': Object.assign(noeud(), { value: 'Mon TP', dispatchEvent() { vu.saisies++; }, parentNode: noeud() }),
+    'gen-plan': { checked: true }, 'gen-import-file': { click() { vu.lances.push('fichier'); } }
+  };
+  if (opts.sans) delete champs[opts.sans];
+  const vues = { parentNode: { insertBefore(n) { vu.ajoutes.push(n); } } };
+  const w = {
+    document: {
+      getElementById: (i) => champs[i] || null,
+      querySelector: () => ({ querySelector: () => vues }),
+      createElement: noeud, head: { appendChild(n) { vu.ajoutes.push(n); } }, body: noeud()
+    },
+    Event: function (t) { this.type = t; },
+    console: { warn: (t) => vu.avertis.push(t) },
+    bldNotif: (t, g) => vu.notifs.push([t, g]),
+    BldMenu: { run: (n) => vu.lances.push(n) },
+    ensureCorrige: () => vu.corrige++,
+    GenModule: { scenarioObject: () => SC, applyScenario: (sc, m) => { vu.applique = [sc, m]; return true; } },
+    SimModule: { getState: () => ({ devs: {}, frames: {}, texts: {} }) },
+    EvalModule: { getConfig: () => ({ objectives: [], faults: [], instructions: '' }) },
+    workFingerprint: () => JSON.stringify(['d', {}, {}, { title: champs['ev-title'].value, objectives: [1] }]),
+    SGBarre: opts.barre || { monter: () => { throw new Error('boum'); } }
+  };
+  return { w, vu, champs };
+}
 
-test('titreScenario : titre de l\'activité, vide → titre par défaut, coupé à 120', () => {
-  egal(P.titreScenario(SC), 'Réseau du collège');
-  egal(P.titreScenario({ activity: { title: '   ' } }), 'Activité réseau');
-  egal(P.titreScenario({}), 'Activité réseau');
-  egal(P.titreScenario(null), 'Activité réseau');
-  egal(P.titreScenario({ activity: { title: 'x'.repeat(300) } }).length, 120);
-});
+console.log('\n── plateforme.js : Atelier Réseau vu par la barre ──');
 
 test('scenarioLisible : refuse ce que le builder ne sait pas rouvrir', () => {
   vrai(P.scenarioLisible(SC));
@@ -91,150 +74,34 @@ test('scenarioLisible : refuse ce que le builder ne sait pas rouvrir', () => {
   }
 });
 
-test('projetDepuis : forme {outil, version_schema, titre, outil_version, donnees} ; id et modifie seulement si déjà enregistré', () => {
-  const neuf = P.projetDepuis(SC, { id: null, modifie: null }, '2.2.0');
-  egal(Object.keys(neuf).sort(), ['donnees', 'outil', 'outil_version', 'titre', 'version_schema']);
-  egal([neuf.outil, neuf.version_schema, neuf.titre, neuf.outil_version], ['reseau', 1, 'Réseau du collège', '2.2.0']);
-  vrai(neuf.donnees === SC, 'le scénario doit partir tel quel');
-  const suite = P.projetDepuis(SC, { id: 'z9', modifie: 'M' }, '2.2.0');
-  egal([suite.id, suite.modifie], ['z9', 'M']);
+test('nommer : seul le titre de l\'activité change, l\'original est intact', () => {
+  const n = P.nommer(SC, 'Autre');
+  egal(n.activity.title, 'Autre'); egal(SC.activity.title, 'Réseau du collège'); egal(n.network, SC.network);
+  egal(L.departEleve(n), L.departEleve(SC), 'renommer ne fait pas repartir les élèves de zéro');
 });
 
-test('dire : connexion, conflit, réseau et autres erreurs en français', () => {
-  egal(P.dire(erreur('x', { connexion: true })).genre, 'connexion');
-  egal(P.dire(erreur('x', { conflit: true })).genre, 'conflit');
-  egal(P.dire(erreur('x', { reseau: true })).genre, 'reseau');
-  vrai(/injoignable/.test(P.dire(erreur('x', { reseau: true })).texte));
-  vrai(/connecté/.test(P.dire(erreur('x', { connexion: true })).texte));
-  vrai(/modifié ailleurs/.test(P.dire(erreur('x', { conflit: true })).texte));
-  egal(P.dire(erreur('Titre trop long.')), { genre: 'autre', texte: 'Titre trop long.' });
-  egal(P.dire(null).genre, 'autre');
+test('sansTitre : renommer ne change pas l\'empreinte du travail, un objectif si', () => {
+  const e = (titre, o) => P.sansTitre(JSON.stringify(['d', {}, {}, { title: titre, objectives: o }]));
+  egal(e('A', [1]), e('B', [1])); vrai(e('A', [1]) !== e('A', [2]));
 });
 
-console.log('\n── plateforme.js : contrôleur ──');
-
-test('enregistrer : crée (sans id), puis met à jour avec id et date, et marque le travail enregistré', async () => {
-  const f = faux(); const c = ctrlDe(f);
-  vrai(await c.enregistrer());
-  egal(f.sgi.appels[0][1].id, undefined);
-  egal(c.etat, { id: 'abc123', modifie: '2026-11-20 10:00:00', titre: 'Réseau du collège' });
-  egal(f.etatBuilder.marques, 1);
-  vrai(/Enregistré sur ton espace/.test(f.dits.infos[0]));
-  await c.enregistrer();
-  egal([f.sgi.appels[1][1].id, f.sgi.appels[1][1].modifie], ['abc123', '2026-11-20 10:00:00']);
-  egal(f.sgi.appels[1][1].outil_version, '2.2.0');
+test('estVierge : un appareil, un cadre, un objectif, une panne ou un énoncé suffisent à avoir quelque chose à perdre', () => {
+  const r = { devs: {}, frames: {}, texts: {} }, a = { objectives: [], faults: [], instructions: '  ' };
+  vrai(P.estVierge(r, a));
+  for (const [reseau, activite] of [[{ devs: { a: 1 } }, a], [{ frames: { f: 1 } }, a], [{ texts: { t: 1 } }, a],
+    [r, { objectives: [1] }], [r, { faults: [1] }], [r, { instructions: 'Consigne' }]]) vrai(!P.estVierge(reseau, activite));
 });
 
-test('enregistrer : signale un exercice pas publié', async () => {
-  const f = faux({ publie: false }); await ctrlDe(f).enregistrer();
-  vrai(/pas encore publié/.test(f.dits.infos[0]));
-});
-
-test('enregistrer : conflit → question ; oui = réécrit avec ecraser, non = rien d\'écrasé', async () => {
-  let f = faux({ echecEnregistrer: erreur('c', { conflit: true }) }); let c = ctrlDe(f);
-  vrai(await c.enregistrer());
-  egal(f.sgi.appels.map((a) => a[2] && a[2].ecraser), [undefined, true]);
-  vrai(/modifié ailleurs/.test(f.dits.questions[0]));
-  f = faux({ echecEnregistrer: erreur('c', { conflit: true }), reponse: false }); c = ctrlDe(f);
-  vrai(!(await c.enregistrer()));
-  egal(f.sgi.appels.length, 1);
-  egal(f.etatBuilder.marques, 0);
-});
-
-test('enregistrer : connexion perdue ou réseau coupé → message en français, travail non marqué enregistré', async () => {
-  for (const [plus, genre] of [[{ connexion: true }, 'connexion'], [{ reseau: true }, 'reseau']]) {
-    const f = faux({ echecEnregistrer: erreur('x', plus) });
-    vrai(!(await ctrlDe(f).enregistrer()));
-    egal(f.dits.erreurs[0][1], genre);
-    egal(f.etatBuilder.marques, 0);
-  }
-});
-
-test('liste : demande les exercices de l\'outil « reseau » et les affiche ; erreur dite', async () => {
-  let f = faux({ projets: [{ id: 'a', titre: 'T' }] }); await ctrlDe(f).liste();
-  egal(f.sgi.appels[0], ['liste', 'reseau']); egal(f.dits.listes[0], [{ id: 'a', titre: 'T' }]);
-  f = faux({ echecListe: erreur('x', { reseau: true }) }); vrai(!(await ctrlDe(f).liste()));
-  egal(f.dits.erreurs[0][1], 'reseau');
-});
-
-test('ouvrir : applique le scénario tel quel, retient id et date, marque enregistré', async () => {
-  const f = faux(); const c = ctrlDe(f);
-  vrai(await c.ouvrir('q1'));
-  vrai(f.etatBuilder.appliques[0][0] === SC);
-  egal(c.etat, { id: 'q1', modifie: '2026-11-19 08:00:00', titre: 'Mon réseau' });
-  egal(f.etatBuilder.marques, 1);
-});
-
-test('ouvrir : travail non enregistré → demande avant de le remplacer ; refus = rien ne change', async () => {
-  const f = faux({ nonEnregistre: true, reponse: false }); const c = ctrlDe(f);
-  vrai(!(await c.ouvrir('q1')));
-  egal(f.sgi.appels.length, 0); vrai(/pas enregistré/.test(f.dits.questions[0]));
-});
-
-test('ouvrir : exercice illisible ou refusé par le builder → pas de changement d\'état', async () => {
-  let f = faux({ projet: { id: 'q1', titre: 'x', modifie: 'M', donnees: { texte: 'autre outil' } } }); let c = ctrlDe(f);
-  vrai(!(await c.ouvrir('q1'))); vrai(/pas lisible/.test(f.dits.erreurs[0][0])); egal(c.etat.id, null);
-  f = faux({ refuseApplique: true }); c = ctrlDe(f);
-  vrai(!(await c.ouvrir('q1'))); egal(c.etat.id, null);
-});
-
-test('supprimer : avertit pour le lien iframe et la corbeille ; oublie l\'exercice courant', async () => {
-  const f = faux(); const c = ctrlDe(f);
-  await c.enregistrer();
-  vrai(await c.supprimer('abc123', 'Réseau du collège'));
-  vrai(/iframe/.test(f.dits.questions[0]) && /30 jours/.test(f.dits.questions[0]));
-  egal(c.etat.id, null);
-  const g = faux({ reponse: false }); vrai(!(await ctrlDe(g).supprimer('x', 'T'))); egal(g.sgi.appels.length, 0);
-});
-
-test('supprimer : un autre exercice que le courant laisse l\'état intact', async () => {
-  const f = faux(); const c = ctrlDe(f); await c.enregistrer();
-  await c.supprimer('autre', 'Autre'); egal(c.etat.id, 'abc123');
-});
-
-test('publier : enregistre d\'abord si rien n\'est enregistré, puis donne lien et iframe', async () => {
-  const f = faux(); const c = ctrlDe(f);
-  vrai(await c.publier());
-  egal(f.sgi.appels.map((a) => a[0]), ['enregistrer', 'publier']);
-  egal(f.dits.publications[0].lien, 'https://lecteur.exemple/reseau/?exercice=abc123');
-  vrai(/iframe/.test(f.dits.publications[0].iframe));
-});
-
-test('publier : exercice déjà enregistré et intact → ne réenregistre pas ; modifié depuis → réenregistre', async () => {
-  const f = faux(); const c = ctrlDe(f); await c.enregistrer(); f.sgi.appels.length = 0;
-  await c.publier(); egal(f.sgi.appels.map((a) => a[0]), ['publier']);
-  f.sgi.appels.length = 0; f.etatBuilder.nonEnregistre = true;
-  await c.publier(); egal(f.sgi.appels.map((a) => a[0]), ['enregistrer', 'publier']);
-});
-
-test('publier : si l\'enregistrement échoue, on ne publie pas ; si la plateforme dit « pas publié », message', async () => {
-  let f = faux({ echecEnregistrer: erreur('x', { connexion: true }) });
-  vrai(!(await ctrlDe(f).publier())); egal(f.sgi.appels.map((a) => a[0]), ['enregistrer']);
-  f = faux({ publie: false }); vrai(!(await ctrlDe(f).publier()));
-  vrai(f.dits.erreurs.some((e) => /pas encore publié/.test(e[0])));
-});
-
-test('exportFait : sans exercice enregistré, rien n\'est envoyé', async () => {
-  const f = faux(); vrai(!(await ctrlDe(f).exportFait('html'))); egal(f.sgi.appels.length, 0);
-});
-
-test('exportFait : envoie type, date enregistrée et version de l\'outil (HTML puis SCORM)', async () => {
-  const f = faux(); const c = ctrlDe(f, '2.2.0'); await c.enregistrer(); f.sgi.appels.length = 0;
-  vrai(await c.exportFait('html')); vrai(await c.exportFait('scorm'));
-  egal(f.sgi.appels, [['exportFait', 'abc123', 'html', '2026-11-20 10:00:00', '2.2.0'], ['exportFait', 'abc123', 'scorm', '2026-11-20 10:00:00', '2.2.0']]);
-});
-
-test('exportFait : travail modifié depuis l\'enregistrement → sans date ; échec de la plateforme sans conséquence', async () => {
-  let f = faux(); let c = ctrlDe(f); await c.enregistrer(); f.sgi.appels.length = 0; f.etatBuilder.nonEnregistre = true;
-  await c.exportFait('html'); egal(f.sgi.appels[0][3], undefined);
-  f = faux({ echecExport: true }); c = ctrlDe(f); await c.enregistrer();
-  egal(await c.exportFait('html'), false);
-});
-
-test('ouvrirDepuisAdresse : sans identifiant rien ; déconnecté → message ; connecté → ouvre', async () => {
-  let f = faux(); vrai(!(await ctrlDe(f).ouvrirDepuisAdresse(null))); egal(f.sgi.appels.length, 0);
-  f = faux({ connecte: false }); vrai(!(await ctrlDe(f).ouvrirDepuisAdresse('q1'))); egal(f.dits.erreurs[0][1], 'connexion');
-  f = faux(); vrai(await ctrlDe(f).ouvrirDepuisAdresse('q1')); egal(f.sgi.appels.map((a) => a[0]), ['ouvrir']);
+test('outil : le nom est le titre de l\'activité ; exports, copie .json et menu passent par ceux du builder', () => {
+  const { w, vu, champs } = page(); const o = P.outilReseau(w, w.document, '2.3.0');
+  egal([o.id, o.nom, o.version, o.versionSchema], ['reseau', 'Atelier Réseau', '2.3.0', 1]);
+  egal(o.lireNom(), 'Mon TP'); o.ecrireNom('Nouveau'); egal([champs['ev-title'].value, vu.saisies], ['Nouveau', 1]);
+  vrai(o.donner() === SC); egal(vu.corrige, 1, 'on part toujours du corrigé');
+  o.exporter('html'); o.exporter('scorm'); o.telecharger(); o.ouvrirFichier(); o.menu.filter((m) => m.action).forEach((m) => m.action());
+  egal(vu.lances, ['html', 'scorm', 'save', 'fichier', 'wizard', 'variant', 'enonce', 'corrige', 'fs']);
+  const plan = o.menu.find((m) => m.id === 'sgb-plan'); vrai(plan.lire()); plan.ecrire(false); egal(champs['gen-plan'].checked, false);
+  vrai(o.charger(SC)); vrai(vu.applique[0] === SC && /Réseau du collège/.test(vu.applique[1]));
+  egal(o.exports, { html: true, scorm: true });
 });
 
 test('brancher : sans SGINFO, ne fait rien (outil inchangé hors plateforme)', () => {
@@ -243,28 +110,28 @@ test('brancher : sans SGINFO, ne fait rien (outil inchangé hors plateforme)', (
   if (avant) globalThis.SGINFO = avant;
 });
 
-test('projet remplacé (fichier, assistant, variante) : l\'enregistrement suivant crée un exercice, sans écraser le précédent', async () => {
-  const f = faux(), c = ctrlDe(f);
-  await c.ouvrir('ancien');
-  c.projetRemplace();
-  egal([c.etat.id, c.etat.modifie], [null, null]);
-  await c.enregistrer();
-  const envoye = f.sgi.appels.filter((a) => a[0] === 'enregistrer')[0][1];
-  vrai(!('id' in envoye) && !('modifie' in envoye), 'aucun identifiant de l\'ancien exercice');
+test('barre qui échoue : rien n\'est branché, l\'outil reste comme en autonome, et le prof est prévenu', () => {
+  for (const sans of [undefined, 'gen-plan']) {
+    const { w, vu } = page({ sans });
+    egal(P.demarrer(w, {}, '2.3.0'), null);
+    egal(vu.ajoutes, [], 'rien ne reste dans la page');
+    egal(Object.keys(w).filter((k) => /^SIM_/.test(k)), []);
+    vrai(/indisponible/.test(vu.notifs[0][0]) && vu.avertis.length === 1);
+  }
 });
 
-test('projet remplacé pendant un enregistrement ou une ouverture : la réponse tardive ne rattache pas l\'ancien exercice', async () => {
-  let f = faux(), c = ctrlDe(f);
-  let p = c.enregistrer(); c.projetRemplace();
-  egal(await p, false); egal(c.etat.id, null); egal(f.etatBuilder.marques, 0);
-  f = faux(); c = ctrlDe(f);
-  p = c.ouvrir('lent'); c.projetRemplace();
-  egal(await p, false); egal(c.etat.id, null); egal(f.etatBuilder.appliques.length, 0);
-});
-
-test('nouveau projet : ?exercice= est retiré de l\'adresse, qu\'un rechargement rouvrirait', () => {
-  const f = faux(); ctrlDe(f).projetRemplace();
-  egal(f.dits.adressesOubliees, 1);
+test('barre montée : les accroches du builder sont posées', async () => {
+  const faits = [];
+  const montee = { demarrer: () => faits.push('demarrer'), annonce: (t) => faits.push('annonce ' + t), alerter: () => 'alerte',
+    exportFait: (t) => faits.push('export ' + t),
+    controleur: { projetRemplace: () => faits.push('remplace'), quitter: () => Promise.resolve(true) } };
+  const { w, vu } = page({ barre: { monter: () => montee } });
+  vrai(P.demarrer(w, {}, '2.3.0') === montee);
+  w.SIM_EXPORT_HOOK('html'); w.SIM_REPLACE_HOOK(); egal(w.SIM_UNSAVED_HOOK(), 'alerte'); vrai(/Partager/.test(w.SIM_ACCUEIL));
+  await new Promise((r) => w.SIM_CONFIRM_REPLACE(r));
+  w.bldNotif('Raté', 'err'); w.bldNotif('Bien', 'ok');
+  egal(faits, ['demarrer', 'export html', 'remplace', 'annonce Raté']);
+  egal(vu.notifs.map((n) => n[0]), ['Raté', 'Bien']);
 });
 
 console.log('\n── lecteur.js : page élève ──');
@@ -366,19 +233,20 @@ test('éditeur : adaptateur chargé avant tout, module plateforme branché, vers
   const html = lire('dist', 'reseau.html'), plat = JSON.parse(lire('plateforme.json'));
   vrai(html.indexOf('<script src="/sginfo-adapter.js"></script>') > 0 && html.indexOf('/sginfo-adapter.js') < html.indexOf('SIM-ENGINE-START'));
   vrai(html.includes('PlateformeReseau.brancher()')); vrai(html.includes('SIM_PLATEFORME = {versionOutil: "' + plat.version + '"}'));
+  vrai(html.indexOf('id="barre-commune"') > 0 && html.indexOf('id="barre-commune"') < html.indexOf('id="plateforme-reseau"'), 'la barre avant son branchement');
   vrai(html.includes('GenModule') && html.includes('STUDENT_TEMPLATE'), 'l\'éditeur doit rester complet');
 });
 
 test('page élève : gabarit élève + lecteur, sans l\'éditeur ni l\'adaptateur', () => {
   const html = lire('dist', 'eleve.html');
   vrai(html.includes('id="lecteur-reseau"') && html.includes('LecteurReseau'));
-  vrai(!html.includes('sginfo-adapter') && !html.includes('SGINFO'), 'la page élève ne parle pas à la plateforme');
+  vrai(!html.includes('sginfo-adapter') && !html.includes('SGINFO') && !html.includes('SGBarre'), 'la page élève n\'a ni barre ni plateforme');
   vrai(html.includes('STARTER_NETWORK') && html.includes('ACTIVITY_CONFIG') && !html.includes('GenModule') && !html.includes('BldMenu'));
 });
 
 test('hors plateforme : scorm-builder.html et le gabarit élève ne contiennent rien de la plateforme', () => {
   const b = lire('scorm-builder.html');
-  vrai(!/sginfo|PlateformeReseau|LecteurReseau/i.test(b), 'scorm-builder.html doit rester autonome');
+  vrai(!/sginfo|PlateformeReseau|LecteurReseau|SGBarre/i.test(b), 'scorm-builder.html doit rester autonome');
 });
 
 test('scripts des pages : syntaxe JavaScript valide (node --check)', () => {
@@ -412,7 +280,7 @@ test('plateforme.json : conforme au contrat (id du catalogue, fichiers existants
 test('package.json : deploy:plateforme suit le contrat', () => {
   const s = JSON.parse(lire('package.json')).scripts;
   egal(s['deploy:plateforme'], 'npm test && node ../plateforme-profs/scripts/deployer-outil.mjs deployer .');
-  vrai(/plateforme-tests\.js/.test(s.test) && /sim-tests\.js/.test(s.test));
+  for (const f of ['sim-tests', 'barre-tests', 'plateforme-tests']) vrai(s.test.includes('tests/' + f + '.js'), f);
 });
 
 test('dist/ n\'est pas versionné', () => { vrai(/^dist\/$/m.test(lire('.gitignore'))); });
