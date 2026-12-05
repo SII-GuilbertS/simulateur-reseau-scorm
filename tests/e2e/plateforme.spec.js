@@ -255,6 +255,15 @@ test('barre : ouverture par ?exercice=<id> (depuis « Mes travaux »)', async ({
   await expect(etat(page)).toHaveText('✓ Enregistré');
 });
 
+test('barre : une modification faite juste après l\'ouverture reste à enregistrer', async ({ page }) => {
+  await avecExercice(page, 'ee55aa11bb22cc33ee55aa11bb22cc33', scenario('reseau-maison'), 'Mon réseau');
+  await expect(page.locator('#sgb-nom')).toHaveValue('Mon réseau');
+  await page.keyboard.press('Shift');   // un geste du prof, avant que la référence ne soit reprise
+  await modifier(page);
+  await page.waitForTimeout(1600);
+  await expect(etat(page)).toHaveText('Modifications non enregistrées');
+});
+
 test('barre : après « Ouvrir un fichier », l\'assistant ou « Variante », enregistrer crée un nouvel exercice', async ({ page }) => {
   await ouvrirEditeur(page, 'reseau-college');
   const enregistrerNouveau = async (n) => { await enregistrer(page); expect(await projets(page)).toHaveLength(n); };

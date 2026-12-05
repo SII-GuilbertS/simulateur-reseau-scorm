@@ -1,8 +1,8 @@
 {
   "id": "reseau",
   "nom": "Atelier Réseau",
-  "version": "2.3.0",
-  "nouveautes": "Nouvelle barre en haut de l'outil : nom du projet, Enregistrer, Partager (iframe, HTML, SCORM) et Dupliquer.",
+  "version": "2.3.1",
+  "nouveautes": "Corrections de la barre : un projet renommé après une modification ailleurs reste à enregistrer, et une retouche faite dès l'ouverture n'est plus oubliée.",
   "entree": "dist/reseau.html",
   "lecteur": "dist/eleve.html",
   "fichiers": ["dist/reseau.html", "dist/eleve.html"],

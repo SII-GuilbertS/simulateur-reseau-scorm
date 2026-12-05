@@ -232,6 +232,19 @@ test('renommer un projet modifié ailleurs : l\'autre version n\'est pas écras�
   vrai(!(await m.c.enregistrer())); egal(m.dits.questions.length, 1);
 });
 
+test('renommer un projet modifié ailleurs, sans autre changement : pas « Enregistré », et « Enregistrer » demande', async () => {
+  const m = monde(); await m.enregistre(); m.ailleurs('p1');
+  await m.c.renommer('Autre');
+  egal(m.c.statut(), 'modifie'); vrai(m.c.aPerdre());
+  await m.c.exportFait('html'); egal(m.appels.pop(), ['exportFait', 'p1', 'html', undefined, '9.1']);
+  m.dits.reponses.push('annuler');
+  vrai(!(await m.c.enregistrer())); egal(m.dits.questions.length, 1); egal(m.c.statut(), 'modifie');
+  egal(m.projets.p1.donnees.travail, ['a', 'ailleurs']);
+  m.dits.reponses.push('ecraser');
+  vrai(await m.c.enregistrer()); egal(m.c.statut(), 'ok');
+  egal([m.projets.p1.titre, m.projets.p1.donnees.travail], ['Autre', ['a']]);
+});
+
 test('renommage en échec : le nom reste à l\'écran, marqué non enregistré', async () => {
   const m = monde(); await m.enregistre(); m.panne.ouvrir = erreur({ reseau: true });
   vrai(!(await m.c.renommer('Autre'))); egal(m.ecran.nom, 'Autre'); egal(m.c.statut(), 'modifie');
@@ -292,6 +305,17 @@ test('ouvrir : charge le projet, son nom, et reprend l\'empreinte une fois l\'ou
   egal([m.ecran.nom, m.ecran.travail, m.c.statut()], ['Titre rangé', ['a'], 'ok']);
   m.ecran.travail.push('réglage automatique'); egal(m.c.statut(), 'modifie');
   m.differes.shift()(); egal(m.c.statut(), 'ok');
+});
+
+test('ouvrir : un geste du prof avant la fin des réglages fige la référence, sa modification n\'est pas absorbée', async () => {
+  const m = monde(); await m.enregistre(); m.c.projetRemplace(); m.ecran.travail = [];
+  await m.c.ouvrir('p1');
+  m.ecran.travail.push('réglage automatique');
+  m.c.agit();                       // appelé avant que le geste ne change quoi que ce soit
+  egal(m.c.statut(), 'ok');
+  m.ecran.travail.push('geste du prof');
+  m.differes.shift()();             // la reprise différée ne doit plus rien reprendre
+  egal(m.c.statut(), 'modifie'); vrai(m.c.aPerdre());
 });
 
 test('ouvrir : projet illisible, refusé ou introuvable → rien de rattaché, adresse nettoyée', async () => {

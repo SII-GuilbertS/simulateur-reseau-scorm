@@ -85,6 +85,7 @@
     var reference = null;      // ce qui est enregistré : { empreinte, nom }
     var generation = 0;        // change quand le travail devient un autre projet : une réponse arrivée après est ignorée
     var attente = null;        // exercice demandé par l'adresse, pas encore ouvert faute de connexion
+    var reglage = null;        // reprise de l'empreinte de référence en attente, juste après une ouverture
     var file = Promise.resolve();   // les écritures passent l'une après l'autre
     var enregistrement = null, duplication = null;   // pour qu'un double clic ne crée pas deux projets
 
@@ -188,8 +189,8 @@
 
     /**
      * Renommer un projet enregistré n'envoie que le nom : on repart de la version enregistrée. Si elle a changé
-     * ailleurs, le nom s'y ajoute sans rien perdre, et la date attendue reste l'ancienne : le prochain
-     * « Enregistrer » signalera le conflit.
+     * ailleurs, le nom s'y ajoute sans rien perdre, et la date attendue reste l'ancienne. L'écran n'est alors plus
+     * la version enregistrée : il compte comme non enregistré, et le prochain « Enregistrer » signalera le conflit.
      */
     function renommer(texte) {
       var nouveau = nomPropre(texte);
@@ -207,9 +208,9 @@
           var ailleurs = p.modifie !== etat.modifie;
           return envoyer(projet(outil.nommer(p.donnees, nouveau), nouveau, id, p.modifie, p)).then(function (r) {
             if (depart !== generation) { return true; }
-            if (!ailleurs) { etat.modifie = r.modifie; }
             etat.publie = r.publie !== false;
-            if (reference) { reference.nom = nouveau; }
+            if (ailleurs) { reference = null; }
+            else { etat.modifie = r.modifie; if (reference) { reference.nom = nouveau; } }
             annoncer(r, ailleurs ? 'Nom enregistré. Ce projet a aussi été modifié ailleurs : « Enregistrer » te demandera quoi garder.'
               : 'Nom enregistré. Le lien élèves ne change pas.');
             signaler();
@@ -263,8 +264,16 @@
         etat.id = p.id; etat.modifie = p.modifie; etat.publie = true;
         reference = { empreinte: outil.empreinte(), nom: titre };
         var charge = generation, ref = reference;
-        // L'outil finit parfois de se régler juste après un chargement : l'empreinte de référence est reprise alors.
-        plusTard(function () { if (charge === generation && reference === ref) { ref.empreinte = outil.empreinte(); signaler(); } }, 900);
+        // L'outil finit parfois de se régler juste après un chargement : l'empreinte de référence est reprise alors,
+        // ou dès le premier geste du prof (agit), pour que sa modification ne passe pas pour enregistrée.
+        var reprise = reglage = function () {
+          if (reglage !== reprise) { return; }
+          reglage = null;
+          if (charge !== generation || reference !== ref) { return; }
+          var vue = outil.empreinte();
+          if (vue !== ref.empreinte) { ref.empreinte = vue; signaler(); }
+        };
+        plusTard(reprise, 900);
         ui.adresse(p.id);
         signaler();
         return true;
@@ -274,6 +283,9 @@
         return echec(e);
       });
     }
+
+    /** Le prof va agir sur la page (à appeler avant que son geste ne change quoi que ce soit). */
+    function agit() { if (reglage) { reglage(); } }
 
     /** Au démarrage : connecté ou non, puis l'exercice demandé par l'adresse. */
     function demarrer(id) {
@@ -343,7 +355,7 @@
     return {
       etat: etat, nom: nom, statut: statut, aModifie: aModifie, aPerdre: aPerdre,
       enregistrer: enregistrer, renommer: renommer, dupliquer: dupliquer, projetRemplace: projetRemplace,
-      ouvrir: ouvrir, demarrer: demarrer, verifier: verifier, quitter: quitter, partage: partage, dates: dates, exportFait: exportFait
+      ouvrir: ouvrir, agit: agit, demarrer: demarrer, verifier: verifier, quitter: quitter, partage: partage, dates: dates, exportFait: exportFait
     };
   }
 
@@ -619,8 +631,12 @@
     function revenu() { ctrl.verifier(); }
 
     var SIGNES = ['input', 'change', 'mouseup', 'keyup', 'drop'], ronde = null;
+    // Début d'un geste, vu avant la page elle-même (phase de capture sur la fenêtre)
+    var GESTES = ['pointerdown', 'keydown', 'click', 'beforeinput', 'drop'];
+    function geste() { if (ctrl) { ctrl.agit(); } }
     function retirer() {
       racine.clearInterval(ronde);
+      GESTES.forEach(function (n) { racine.removeEventListener(n, geste, true); });
       racine.removeEventListener('keydown', clavier, true);
       racine.removeEventListener('focus', revenu);
       doc.removeEventListener('mousedown', dehors, true);
@@ -632,6 +648,7 @@
       afficher();   // l'outil répond-il ? (nom, empreinte) : sinon rien n'est posé
       doc.head.appendChild(style);
       doc.body.insertBefore(barre, doc.body.firstChild);
+      GESTES.forEach(function (n) { racine.addEventListener(n, geste, true); });
       racine.addEventListener('keydown', clavier, true);
       racine.addEventListener('focus', revenu);
       doc.addEventListener('mousedown', dehors, true);
