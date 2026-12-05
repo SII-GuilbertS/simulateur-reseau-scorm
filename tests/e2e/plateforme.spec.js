@@ -163,14 +163,70 @@ test('page élève : lit exercices/<id>.json à côté de la page, lecture seule
   await expect(page.locator('#btn-activ-tab')).toBeVisible();
 });
 
-test('page élève : exercice modifié = repart du réseau de départ (clé de session différente)', async ({ page }) => {
-  const sc = scenario('reseau-college'); const id = 'bb22cc33dd44aa11bb22cc33dd44aa11';
-  exercices[id] = JSON.stringify(sc);
-  await page.goto(adresse + '/lecteur/?exercice=' + id);
+test('page élève : un réenregistrement garde le travail de l\'élève, un réseau de départ modifié le remet à zéro', async ({ page }) => {
+  // Les deux versions « enregistrées » viennent de l'éditeur, comme sur la plateforme.
+  await ouvrirEditeur(page, 'reseau-college');
+  const v1 = await page.evaluate(() => GenModule.scenarioObject());
+  await page.evaluate((sc) => GenModule.applyScenario(sc, 'rouvert'), v1);
+  await page.locator('#bt-eval').click();
+  await page.locator('#ev-title').fill('Titre revu');
+  await page.waitForTimeout(20);
+  const v2 = await page.evaluate(() => GenModule.scenarioObject());
+  expect(v2.createdAt).not.toBe(v1.createdAt);
+
+  const id = 'bb22cc33dd44aa11bb22cc33dd44aa11', url = adresse + '/lecteur/?exercice=' + id;
+  exercices[id] = JSON.stringify(v1);
+  await page.goto(url);
   const cle1 = await page.evaluate(() => SESSION_KEY);
-  sc.activity.title += ' (v2)'; exercices[id] = JSON.stringify(sc);
-  await page.goto(adresse + '/lecteur/?exercice=' + id);
+  const appareil = await page.evaluate(() => { const d = Object.values(S.devs)[0]; d.name = 'Travail élève'; saveToSession(); return d.id; });
+  exercices[id] = JSON.stringify(v2);
+  await page.goto(url);
+  expect(await page.evaluate(() => SESSION_KEY)).toBe(cle1);
+  expect(await page.evaluate((i) => S.devs[i].name, appareil)).toBe('Travail élève');
+  expect(await page.evaluate(() => ACTIVITY_CONFIG.title)).toBe('Titre revu');
+
+  v2.network.devs[appareil].name = 'Départ revu'; exercices[id] = JSON.stringify(v2);
+  await page.goto(url);
   expect(await page.evaluate(() => SESSION_KEY)).not.toBe(cle1);
+  expect(await page.evaluate((i) => S.devs[i].name, appareil)).toBe('Départ revu');
+});
+
+test('éditeur : après « Ouvrir un fichier », l\'assistant ou « Variante », enregistrer crée un nouvel exercice', async ({ page }) => {
+  await ouvrirEditeur(page, 'reseau-college');
+  const projets = () => page.evaluate(() => Object.values(window.__BD.projets));
+  const enregistrer = async (n) => { await entree(page, 'pf-save'); await expect.poll(async () => (await projets()).length).toBe(n); };
+  await enregistrer(1);
+  const premier = (await projets())[0];
+
+  await page.locator('#gen-import-file').setInputFiles(path.join(ROOT, 'scenarios', 'reseau-maison.json'));
+  await expect.poll(() => page.evaluate(() => EvalModule.getConfig().title)).toBe(scenario('reseau-maison').activity.title);
+  await enregistrer(2);
+
+  await entree(page, 'btn-wizard');
+  await page.locator('#wz-foot button', { hasText: /Créer/ }).click();
+  await expect(page.locator('#wz-ovl')).toBeHidden();
+  await enregistrer(3);
+
+  await entree(page, 'btn-variant');
+  await page.locator('.wz-card[data-group="exigence"][data-id="demanding"]').click();
+  await page.locator('#wz-create').click();
+  await expect(page.locator('#wz-ovl')).toBeHidden();
+  await enregistrer(4);
+
+  expect((await projets()).find((p) => p.id === premier.id)).toEqual(premier);   // le premier exercice n'a pas bougé
+});
+
+test('éditeur : « Nouveau » donne un builder vierge, sans rouvrir l\'exercice de l\'adresse', async ({ page }) => {
+  const id = 'cc33dd44aa11bb22cc33dd44aa11bb22', sc = scenario('reseau-maison');
+  await page.route('**/sginfo-adapter.js', (r) => r.fulfill({ contentType: 'text/javascript',
+    body: FAUX_ADAPTATEUR.replace('window.__BD = { projets: {}', "window.__BD = { projets: { '" + id + "': { id: '" + id + "', outil: 'reseau', titre: 'A', modifie: 'M1', donnees: " + JSON.stringify(sc) + ' } }') }));
+  await page.goto(adresse + '/?exercice=' + id);
+  await expect(page.locator('.bld-notif', { hasText: 'Ouvert depuis ton espace' })).toBeVisible();
+  await entree(page, 'btn-new');
+  await expect(page).toHaveURL(adresse + '/');
+  await page.waitForLoadState('load');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => Object.keys(S.devs).length)).toBe(0);
 });
 
 test('page élève : lien sans identifiant ou exercice introuvable → message en français', async ({ page }) => {

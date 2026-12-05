@@ -6095,7 +6095,7 @@ var GenModule = (function() {
 
   function importScenario(ev, prearsed) {
     // Appel direct depuis loadTopology avec objet déjà parsé
-    if(prearsed){ try{ _applyScenario(prearsed); markSaved(); }catch(ex){ bldNotif('❌ Import échoué : '+ex.message,'err'); } return; }
+    if(prearsed){ try{ _applyScenario(prearsed); markSaved(); projectReplaced(); }catch(ex){ bldNotif('❌ Import échoué : '+ex.message,'err'); } return; }
     var file = ev.target.files[0]; if(!file) return;
     var reader = new FileReader();
     reader.onload = function(e) {
@@ -6103,6 +6103,7 @@ var GenModule = (function() {
         var sc = JSON.parse(e.target.result);
         _applyScenario(sc);
         markSaved();   // le travail ouvert est celui du fichier
+        projectReplaced();
       } catch(ex) { bldNotif('❌ Import échoué : '+ex.message,'err'); }
     };
     reader.readAsText(file);
@@ -7774,6 +7775,7 @@ var WizardUI=(function(){
         'Enregistrez d\'abord le scénario actuel (☰ Menu › Enregistrer) si vous voulez le garder.'))return;
     }
     if(GenModule.applyScenario(sc,(st.mode==='new'?'✨ Activité créée : ':'🔀 Variante créée : ')+sc.activity.title)){
+      projectReplaced();
       close();
     }
   }
@@ -7787,6 +7789,12 @@ var WizardUI=(function(){
 /* ════════════════════════════════════════════════════════════
    NAVIGATION BUILDER (tabs 1/2/3) + INIT BUILDER
 ════════════════════════════════════════════════════════════ */
+/* Le travail en cours devient un autre projet (nouveau, fichier ouvert, assistant, variante) : signalé à qui suit
+   l'exercice enregistré, pour qu'un enregistrement ne remplace pas le précédent ; sans effet si personne n'écoute. */
+function projectReplaced() {
+  try { if(typeof window.SIM_REPLACE_HOOK === 'function') window.SIM_REPLACE_HOOK(); } catch(e) {}
+}
+
 function bldNotif(msg, type) {
   var old = document.querySelector('.bld-notif'); if(old) old.remove();
   var n = document.createElement('div'); n.className = 'bld-notif '+(type||'info');
@@ -7811,6 +7819,7 @@ var BldMenu = (function(){
     'new':   function(){
       if(hasUnsavedWork() && !confirm('Le travail en cours n\'est pas enregistré. Repartir d\'un builder vierge ?')) return;
       SAVED_FP = null;   // la question vient d'être posée : pas de seconde alerte au rechargement
+      projectReplaced();
       location.reload();
     },
     open:    function(){ document.getElementById('gen-import-file').click(); },

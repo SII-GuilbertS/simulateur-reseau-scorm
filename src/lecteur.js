@@ -6,8 +6,8 @@
  * ACTIVITY_CONFIG et SESSION_KEY avant l'événement « load » du gabarit élève.
  *
  * La lecture est synchrone (petit fichier du même site) pour que le réseau de départ soit en place avant l'ouverture.
- * La sauvegarde locale de l'élève (reprise de son travail) est rangée sous une clé qui change quand l'exercice change :
- * un exercice modifié par le prof repart du réseau de départ, sans reprendre un travail fait sur l'ancienne version.
+ * La sauvegarde locale de l'élève (reprise de son travail) est rangée sous une clé qui ne change que si son réseau de
+ * départ change : le prof peut réenregistrer, renommer ou revoir consignes et barème sans effacer le travail en cours.
  */
 (function (racine) {
   'use strict';
@@ -26,6 +26,46 @@
   }
 
   function cleSession(id, texte) { return 'sim_reseau_exercice_' + id + '_' + empreinte(texte); }
+
+  /** JSON aux clés triées : le même contenu donne le même texte, quel que soit l'ordre d'écriture. */
+  function ordonne(valeur) {
+    return JSON.stringify(valeur, function (cle, v) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) { return v; }
+      var o = {};
+      Object.keys(v).sort().forEach(function (k) { o[k] = v[k]; });
+      return o;
+    });
+  }
+
+  /* Ce qui, dans une panne, ne change pas le réseau de départ : numéro, points, libellés et condition de réparation. */
+  var HORS_DEPART = { id: 1, points: 1, studentLabel: 1, label: 1, hint: 1, goal: 1 };
+
+  /**
+   * Le réseau de départ de l'élève, en texte : appareils (sauf ceux qu'il doit ajouter) et leurs liaisons, cadres,
+   * textes, et les pannes qui s'y appliquent. Sont laissés de côté la date du fichier, l'activité (titre, consignes,
+   * objectifs, barème), le compteur interne et ce que le moteur recalcule à l'ouverture (routes RIP).
+   */
+  function departEleve(scenario) {
+    var net = (scenario && scenario.network) || {}, devs = {}, liens = {};
+    Object.keys(net.devs || {}).forEach(function (id) {
+      var d = net.devs[id];
+      if (!d || d.toAdd) { return; }
+      var c = JSON.parse(JSON.stringify(d));
+      if (Array.isArray(c.staticRoutes)) { c.staticRoutes = c.staticRoutes.filter(function (r) { return !r || r.type !== 'rip'; }); }
+      if (Array.isArray(c.ifaces)) { c.ifaces.forEach(function (f) { if (f) { delete f.staticCfg; } }); }
+      devs[id] = c;
+    });
+    Object.keys(net.links || {}).forEach(function (id) {
+      var l = net.links[id];
+      if (l && devs[l.from] && devs[l.to]) { liens[id] = l; }
+    });
+    var pannes = ((scenario && scenario.activity && scenario.activity.faults) || []).map(function (f) {
+      var p = {};
+      Object.keys(f || {}).forEach(function (k) { if (!HORS_DEPART[k]) { p[k] = f[k]; } });
+      return ordonne(p);
+    }).sort();
+    return ordonne({ devs: devs, links: liens, frames: net.frames || {}, texts: net.texts || {}, pannes: pannes });
+  }
 
   /** Ce que la page élève reçoit d'un scénario : réseau de départ et activité, comme l'export HTML les pose. */
   function preparer(scenario, compterObjectifs) {
@@ -72,11 +112,11 @@
     if (!p) { afficherErreur(racine.document, messageErreur('introuvable')); return false; }
     racine.STARTER_NETWORK = p.starter;
     racine.ACTIVITY_CONFIG = p.activite;
-    racine.SESSION_KEY = cleSession(id, texte);
+    racine.SESSION_KEY = cleSession(id, departEleve(scenario));
     return true;
   }
 
-  var API = { idExercice: idExercice, empreinte: empreinte, cleSession: cleSession, preparer: preparer, messageErreur: messageErreur, lire: lire, demarrer: demarrer };
+  var API = { idExercice: idExercice, empreinte: empreinte, cleSession: cleSession, departEleve: departEleve, preparer: preparer, messageErreur: messageErreur, lire: lire, demarrer: demarrer };
   racine.LecteurReseau = API;
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; }
   else if (racine.document && !racine.__TEST_LECTEUR) { demarrer(); }

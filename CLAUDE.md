@@ -175,7 +175,7 @@ change, mettre à jour le hook en plus de cette documentation.
 
 **À lancer après chaque modification du moteur.**
 
-## Tests navigateur : `npm --prefix tests/e2e test` → 79 tests
+## Tests navigateur : `npm --prefix tests/e2e test` → 87 tests (79 du builder, 8 de la plateforme)
 
 Suite Playwright dans `tests/e2e/` (`npm --prefix tests/e2e ci` la première fois), avec le Chrome du
 poste. Elle couvre ce que `sim-tests.js` n'exécute pas : import et export depuis l'interface du builder,
@@ -343,9 +343,10 @@ L'outil reste **autonome** (HTML/SCORM hors ligne) ; la plateforme ne reçoit qu
 - `tools/build_plateforme.py` : `dist/reseau.html` = `scorm-builder.html` + `<script src="/sginfo-adapter.js">` en tête + `src/plateforme.js` (+ `SIM_PLATEFORME.versionOutil` lu dans `plateforme.json`) ; `dist/eleve.html` = `STUDENT_TEMPLATE` décodé + `src/lecteur.js`. Un moteur modifié : `python3 tools/build.py --rebuild` d'abord (il fait `scorm-builder.html`), puis ce build.
 - **Hors plateforme, rien ne change** : `scorm-builder.html` ne contient aucun mot de la plateforme (un test le vérifie). Seuls deux petits points d'accroche y existent : `GenModule.scenarioObject()` (le scénario, partagé avec « 💾 Enregistrer ») et `window.SIM_EXPORT_HOOK(type)` appelé à la fin d'un export HTML/SCORM réussi (sans effet si personne ne l'a posé).
 - `src/plateforme.js` : `creerControleur(sgi, builder, ui, versionOutil)` (logique sans page, testée : enregistrer avec conflit 409 → écraser après accord, liste, ouvrir, supprimer, publier qui enregistre d'abord, `exportFait` qui n'envoie la date enregistrée que si le travail n'a pas changé depuis) et `demarrer` (boutons `#pf-save`, `#pf-list`, `#pf-pub` ajoutés au menu ☰ après `#btn-save`, fenêtres `.pf-fond`). `brancher()` ne fait rien si `window.SGINFO` n'existe pas.
-- `src/lecteur.js` : page élève. Lecture **synchrone** de `exercices/<id>.json` (petit fichier, même site) pour poser `STARTER_NETWORK`, `ACTIVITY_CONFIG` et `SESSION_KEY` avant l'événement `load` du gabarit ; la clé de session contient une empreinte du fichier (exercice modifié = nouveau départ). Aucun appel à la plateforme, aucune écriture serveur, aucune donnée élève.
+- **Projet remplacé** : `projectReplaced()` (builder, appelé par « Nouveau », « Ouvrir » un fichier, l'assistant et « Variante ») appelle `window.SIM_REPLACE_HOOK` ; `projetRemplace` détache alors l'exercice enregistré et retire `?exercice=` de l'adresse, et une réponse d'enregistrement ou d'ouverture arrivée après est ignorée. Tout nouveau moyen de remplacer le travail doit l'appeler (pas `applyScenario`, qui sert aussi à ouvrir depuis la plateforme).
+- `src/lecteur.js` : page élève. Lecture **synchrone** de `exercices/<id>.json` (petit fichier, même site) pour poser `STARTER_NETWORK`, `ACTIVITY_CONFIG` et `SESSION_KEY` avant l'événement `load` du gabarit ; la clé de session contient une empreinte du seul réseau de départ (`departEleve` : appareils hors « à ajouter », liaisons, cadres, textes, pannes sans leurs points ni libellés ; ni date, ni activité, ni routes RIP). Changer sa formule fait repartir de zéro tous les élèves en cours. Aucun appel à la plateforme, aucune écriture serveur, aucune donnée élève.
 - Le projet enregistré : `{outil: 'reseau', version_schema: 1, titre (= activity.title), outil_version, donnees (= scénario .json tel quel)}`. Si le format du scénario change de façon incompatible, monter `version_schema` (et `VERSION_SCHEMA` de `src/plateforme.js`, vérifié par un test).
-- Tests : `node tests/plateforme-tests.js` (36 tests : contrôleur, lecteur, build, contrat `plateforme.json`) — **séparés** de `tests/sim-tests.js` pour que le hook pre-commit garde son « 453/453 ». Navigateur : `tests/e2e/plateforme.spec.js` (6 tests, faux adaptateur et fausse plateforme locale ; il lance le build). `npm test` = moteur + plateforme.
+- Tests : `node tests/plateforme-tests.js` (40 tests : contrôleur, lecteur, build, contrat `plateforme.json`) — **séparés** de `tests/sim-tests.js` pour que le hook pre-commit garde son « 453/453 ». Navigateur : `tests/e2e/plateforme.spec.js` (8 tests, faux adaptateur et fausse plateforme locale ; il lance le build). `npm test` = moteur + plateforme.
 - Déploiement réel : `npm run deploy:plateforme` depuis le dépôt principal (la commande vise `../plateforme-profs`), seulement quand Sylvain le demande et que ses identifiants SFTP sont dans le `.env` de la plateforme (ne jamais le lire). `--simulation` ne se connecte pas. Un correctif d'outil = monter `version` (plateforme.json **et** package.json) et renseigner `nouveautes`.
 - Non fait / à valider : essai en ligne avec le vrai adaptateur et le vrai lecteur (iframe dans Élea), export SCORM depuis l'iframe de l'éditeur, nom de domaine du lecteur.
 
@@ -460,5 +461,5 @@ Code sous PolyForm Noncommercial 1.0.0 (`LICENSE`), contenus sous CC BY-NC-SA 4.
 | `tests/e2e/` | Suite Playwright : builder et exports dans Chrome |
 | `src/plateforme.js`, `src/lecteur.js` | Branchement plateforme : menu « Mon espace » (éditeur) et page élève du lecteur — voir « Branchement sur la plateforme » |
 | `tools/build_plateforme.py`, `plateforme.json`, `package.json` | Produisent `dist/reseau.html` et `dist/eleve.html`, contrat de déploiement, commandes npm |
-| `tests/plateforme-tests.js` | 36 tests Node du branchement (hors des 453 de `sim-tests.js`) |
+| `tests/plateforme-tests.js` | 40 tests Node du branchement (hors des 453 de `sim-tests.js`) |
 | `tools/gen_docs.py` | Génère `docs/doc-prof.pdf` et `docs/doc-eleve.pdf` via reportlab. Appelé par `python3 tools/build.py --docs` |

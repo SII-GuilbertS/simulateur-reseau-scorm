@@ -63,7 +63,8 @@ function faux(opts) {
     erreur: (t, g) => dits.erreurs.push([t, g]),
     confirmer: (t) => { dits.questions.push(t); return opts.reponse !== false; },
     liste: (p) => dits.listes.push(p),
-    publication: (p) => dits.publications.push(p)
+    publication: (p) => dits.publications.push(p),
+    oublierAdresse: () => { dits.adressesOubliees = (dits.adressesOubliees || 0) + 1; }
   };
   return { sgi, builder, ui, dits, etatBuilder };
 }
@@ -242,6 +243,30 @@ test('brancher : sans SGINFO, ne fait rien (outil inchangé hors plateforme)', (
   if (avant) globalThis.SGINFO = avant;
 });
 
+test('projet remplacé (fichier, assistant, variante) : l\'enregistrement suivant crée un exercice, sans écraser le précédent', async () => {
+  const f = faux(), c = ctrlDe(f);
+  await c.ouvrir('ancien');
+  c.projetRemplace();
+  egal([c.etat.id, c.etat.modifie], [null, null]);
+  await c.enregistrer();
+  const envoye = f.sgi.appels.filter((a) => a[0] === 'enregistrer')[0][1];
+  vrai(!('id' in envoye) && !('modifie' in envoye), 'aucun identifiant de l\'ancien exercice');
+});
+
+test('projet remplacé pendant un enregistrement ou une ouverture : la réponse tardive ne rattache pas l\'ancien exercice', async () => {
+  let f = faux(), c = ctrlDe(f);
+  let p = c.enregistrer(); c.projetRemplace();
+  egal(await p, false); egal(c.etat.id, null); egal(f.etatBuilder.marques, 0);
+  f = faux(); c = ctrlDe(f);
+  p = c.ouvrir('lent'); c.projetRemplace();
+  egal(await p, false); egal(c.etat.id, null); egal(f.etatBuilder.appliques.length, 0);
+});
+
+test('nouveau projet : ?exercice= est retiré de l\'adresse, qu\'un rechargement rouvrirait', () => {
+  const f = faux(); ctrlDe(f).projetRemplace();
+  egal(f.dits.adressesOubliees, 1);
+});
+
 console.log('\n── lecteur.js : page élève ──');
 
 test('idExercice : lit ?exercice=, refuse l\'absent et les formes douteuses', () => {
@@ -256,6 +281,29 @@ test('empreinte et cleSession : stables, et différentes si l\'exercice change',
   vrai(L.cleSession('x1', '{"a":1}') !== L.cleSession('x1', '{"a":2}'));
   vrai(L.cleSession('x1', 't') !== L.cleSession('x2', 't'));
   vrai(/^sim_reseau_exercice_x1_/.test(L.cleSession('x1', 't')));
+});
+
+test('clé de reprise : inchangée quand le prof réenregistre ou revoit l\'activité, nouvelle si le réseau de départ change', () => {
+  const base = JSON.parse(lire('scenarios', 'reseau-college.json'));
+  const cle = (modif) => { const sc = JSON.parse(JSON.stringify(base)); if (modif) modif(sc); return L.cleSession('x', L.departEleve(sc)); };
+  const ref = cle();
+  const premier = (sc) => sc.network.devs[Object.keys(sc.network.devs)[0]];
+  for (const [nom, modif] of Object.entries({
+    'date du fichier': (s) => { s.createdAt = '2030-01-01T00:00:00.000Z'; },
+    'titre, consignes et seuil': (s) => { s.activity.title = 'Autre'; s.activity.instructions = 'Autres'; s.activity.masteryscore = 90; },
+    'objectifs': (s) => { s.activity.objectives.pop(); },
+    'points d\'une panne': (s) => { s.activity.faults = (s.activity.faults || []).map((f) => Object.assign({}, f, { points: 9, studentLabel: 'x' })); },
+    'compteur interne': (s) => { s.network.nid += 5; },
+    'ordre des clés': (s) => { const d = s.network.devs; s.network.devs = Object.fromEntries(Object.entries(d).reverse()); },
+    'route RIP recalculée': (s) => { premier(s).staticRoutes = (premier(s).staticRoutes || []).concat({ dest: '10.0.0.0', mask: '255.0.0.0', gw: '10.0.0.1', type: 'rip' }); },
+    'appareil à ajouter par l\'élève': (s) => { s.network.devs.d99 = { id: 'd99', type: 'pc', name: 'Neuf', toAdd: true }; s.network.links.l99 = { from: 'd99', to: Object.keys(s.network.devs)[0] }; }
+  })) egal(cle(modif), ref, nom + ' ne doit pas faire repartir l\'élève de zéro');
+  for (const [nom, modif] of Object.entries({
+    'adresse IP': (s) => { Object.values(s.network.devs).find((d) => d.ifaces && d.ifaces.length).ifaces[0].ip = '172.16.0.9'; },
+    'appareil renommé': (s) => { premier(s).name += ' bis'; },
+    'liaison retirée': (s) => { delete s.network.links[Object.keys(s.network.links)[0]]; },
+    'panne ajoutée': (s) => { s.activity.faults = (s.activity.faults || []).concat({ id: 'n', type: 'bad_ip', dev: premier(s).name, badValue: '1.2.3.4' }); }
+  })) vrai(cle(modif) !== ref, nom + ' doit faire repartir l\'élève du nouveau départ');
 });
 
 test('preparer : réseau de départ et activité comme l\'export HTML ; refuse un fichier abîmé', () => {

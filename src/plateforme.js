@@ -58,22 +58,37 @@
    * La logique, sans page.
    *   sgi     : window.SGINFO
    *   builder : { scenario(), appliquer(sc, message) -> boolean, marquerEnregistre(), nonEnregistre() -> boolean }
-   *   ui      : { info(texte), erreur(texte, genre), confirmer(texte) -> boolean, liste(projets), publication(p) }
+   *   ui      : { info(texte), erreur(texte, genre), confirmer(texte) -> boolean, liste(projets), publication(p),
+   *               oublierAdresse() }
    */
   function creerControleur(sgi, builder, ui, versionOutil) {
     var etat = { id: null, modifie: null, titre: '' };
+    var generation = 0;   // change quand le travail devient un autre projet : une réponse arrivée après est ignorée
+
+    /**
+     * Le travail en cours n'est plus l'exercice enregistré (nouveau, fichier ouvert, assistant, variante) : on le
+     * détache, le prochain enregistrement crée un exercice. L'adresse perd ?exercice=, qu'un rechargement rouvrirait.
+     */
+    function projetRemplace() {
+      generation++;
+      etat.id = null; etat.modifie = null; etat.titre = '';
+      ui.oublierAdresse();
+    }
 
     function echec(e) { var d = dire(e); ui.erreur(d.texte, d.genre); return false; }
 
     function enregistrer(ecraser) {
-      var sc = builder.scenario();
+      var sc = builder.scenario(), depart = generation;
       return sgi.enregistrer(projetDepuis(sc, etat, versionOutil), ecraser ? { ecraser: true } : undefined).then(function (r) {
-        etat.id = r.id; etat.modifie = r.modifie; etat.titre = titreScenario(sc);
-        builder.marquerEnregistre();
-        ui.info('☁️ Enregistré sur ton espace : « ' + etat.titre + ' »' + (r.publie ? '' : ' (pas encore publié : réessaie dans un moment)'));
-        return true;
+        var titre = titreScenario(sc);
+        if (depart === generation) {
+          etat.id = r.id; etat.modifie = r.modifie; etat.titre = titre;
+          builder.marquerEnregistre();
+        }
+        ui.info('☁️ Enregistré sur ton espace : « ' + titre + ' »' + (r.publie ? '' : ' (pas encore publié : réessaie dans un moment)'));
+        return depart === generation;
       }, function (e) {
-        if (e && e.conflit && !ecraser) {
+        if (e && e.conflit && !ecraser && depart === generation) {
           if (ui.confirmer('Cet exercice a été modifié ailleurs depuis que tu l\'as ouvert.\n\nEnregistrer quand même ? La version de la plateforme sera remplacée (les 5 dernières versions restent récupérables).')) {
             return enregistrer(true);
           }
@@ -90,7 +105,9 @@
 
     function ouvrir(id) {
       if (builder.nonEnregistre() && !ui.confirmer('Le travail en cours n\'est pas enregistré. L\'ouvrir remplacera ce travail. Continuer ?')) { return Promise.resolve(false); }
+      var depart = generation;
       return sgi.ouvrir(id).then(function (p) {
+        if (depart !== generation) { return false; }   // le prof est passé à autre chose entre-temps
         if (!scenarioLisible(p.donnees)) { ui.erreur('Cet exercice n\'est pas lisible par Atelier Réseau.', 'autre'); return false; }
         if (!builder.appliquer(p.donnees, '☁️ Ouvert depuis ton espace : ')) { return false; }
         etat.id = p.id; etat.modifie = p.modifie; etat.titre = p.titre;
@@ -142,7 +159,7 @@
     }
 
     return { etat: etat, enregistrer: function () { return enregistrer(false); }, liste: liste, ouvrir: ouvrir, supprimer: supprimer,
-      publier: publier, exportFait: exportFait, ouvrirDepuisAdresse: ouvrirDepuisAdresse };
+      publier: publier, exportFait: exportFait, ouvrirDepuisAdresse: ouvrirDepuisAdresse, projetRemplace: projetRemplace };
   }
 
   /* ───────────── Page : boutons du menu ☰ et fenêtres ───────────── */
@@ -194,6 +211,12 @@
         if (genre === 'connexion') { notif('Connexion : ' + sgi.urlConnexion(), 'info'); }
       },
       confirmer: function (t) { return racine.confirm(t); },
+      oublierAdresse: function () {
+        var u = new URL(racine.location.href);
+        if (!u.searchParams.has('exercice')) { return; }
+        u.searchParams.delete('exercice');
+        racine.history.replaceState(null, '', u.pathname + u.search + u.hash);
+      },
       liste: function (projets) {
         var f = fenetre('📚 Mes scénarios sur la plateforme');
         if (!projets.length) { f.appendChild(el('p', {}, 'Aucun scénario enregistré pour l\'instant. Utilise « Enregistrer sur mon espace ».')); }
@@ -266,6 +289,7 @@
     var ctrl = demarrer(racine.SGINFO, racine.document, builder, function (t, type) { bldNotif(t, type); },
       reglages.versionOutil || '', racine.location.search);
     racine.SIM_EXPORT_HOOK = function (type) { ctrl.exportFait(type); };
+    racine.SIM_REPLACE_HOOK = function () { ctrl.projetRemplace(); };
     return ctrl;
   }
 

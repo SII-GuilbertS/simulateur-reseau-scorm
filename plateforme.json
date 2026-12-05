@@ -1,8 +1,8 @@
 {
   "id": "reseau",
   "nom": "Atelier Réseau",
-  "version": "2.2.1",
-  "nouveautes": "La fenêtre d'un appareil ne passe plus sous le bandeau et reste toujours fermable.",
+  "version": "2.2.2",
+  "nouveautes": "Ouvrir un fichier, créer une activité ou une variante ne remplace plus l'exercice enregistré ; « Nouveau » donne un projet vierge ; réenregistrer ne fait plus repartir les élèves de zéro.",
   "entree": "dist/reseau.html",
   "lecteur": "dist/eleve.html",
   "fichiers": ["dist/reseau.html", "dist/eleve.html"],

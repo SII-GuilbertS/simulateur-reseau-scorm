@@ -1,6 +1,6 @@
 {
   "name": "atelier-reseau",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "private": true,
   "description": "Atelier Réseau (simulateur réseau IPv4 pédagogique). Pas de dépendance : ce fichier ne sert qu'aux commandes ci-dessous.",
   "scripts": {
