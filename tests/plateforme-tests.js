@@ -249,6 +249,12 @@ test('hors plateforme : scorm-builder.html et le gabarit élève ne contiennent 
   vrai(!/sginfo|PlateformeReseau|LecteurReseau|SGBarre/i.test(b), 'scorm-builder.html doit rester autonome');
 });
 
+test('hors ligne : JSZip est embarqué dans scorm-builder.html, aucun chargement depuis un CDN', () => {
+  const b = lire('scorm-builder.html');
+  vrai(!/<script[^>]+src=["']https?:/i.test(b), 'aucune bibliothèque chargée depuis internet');
+  vrai(b.includes('JSZip v3.10.1'), 'JSZip embarqué');
+});
+
 test('scripts des pages : syntaxe JavaScript valide (node --check)', () => {
   for (const f of ['reseau.html', 'eleve.html']) {
     const html = lire('dist', f), tmp = path.join(ROOT, 'dist', '_verif_' + f + '.js');

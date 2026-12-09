@@ -18,7 +18,7 @@
  *     charger(donnees)        -> boolean : les met à l'écran, ou ne change rien,
  *     empreinte()             -> texte qui change avec le travail, SANS le nom,
  *     vierge()                -> rien à perdre dans un projet jamais enregistré ?,
- *     nouveau()               -> repart d'un projet vierge,
+ *     nouveau()               -> repart d'un projet vierge ; true s'il l'a fait sans recharger la page,
  *     ouvrirFichier()         -> choix d'un fichier ; l'outil appelle ensuite controleur.projetRemplace(),
  *     telecharger()           -> copie .json,
  *     exporter(type)          -> « html » ou « scorm » ; une fois la copie faite, l'outil appelle controleur.exportFait(type),
@@ -439,12 +439,12 @@
       var b = bouton('', libelle, function () { basculerMenu(false); plus.focus(); action(); }, { id: id });
       menu.appendChild(b);
     }
-    entree('sgb-nouveau', 'Nouveau projet', function () { ctrl.quitter().then(function (ok) { if (ok) { sortie = true; ctrl.projetRemplace(); outil.nouveau(); } }); });
+    entree('sgb-nouveau', 'Nouveau projet', function () { ctrl.quitter().then(function (ok) { if (ok) { sortie = true; ctrl.projetRemplace(); if (outil.nouveau() === true) { sortie = false; } } }); });
     entree('sgb-dupliquer', 'Dupliquer', function () { ctrl.dupliquer(); });
     menu.appendChild(el('div', { 'class': 'sgb-sep' }));
     entree('sgb-ouvrir', 'Ouvrir un fichier…', function () { ctrl.quitter().then(function (ok) { if (ok) { outil.ouvrirFichier(); } }); });
     entree('sgb-telecharger', 'Télécharger une copie (.json)', function () { outil.telecharger(); });
-    menu.appendChild(el('div', { 'class': 'sgb-titre' }, 'Propre à ' + outil.nom));
+    if (outil.menu && outil.menu.length) { menu.appendChild(el('div', { 'class': 'sgb-titre' }, 'Propre à ' + outil.nom)); }
     (outil.menu || []).forEach(function (m) {
       if (m.action) { entree(m.id, m.libelle, m.action); return; }
       var l = el('label', {}), c = el('input', { type: 'checkbox', id: m.id });
