@@ -434,12 +434,17 @@ python3 tools/build_site.py
 git add docs/doc-prof.pdf docs/doc-eleve.pdf tools/gen_docs.py site/index.html site/assets
 git commit -m "docs: release vX.Y — ..."
 
-# 7. Poser le tag sur ce commit (le lien du pied de page ne marche qu'une fois le tag poussé)
-git tag -a vX.Y -m "Version X.Y"
+# 7. Poser le tag du site sur ce commit (le lien du pied de page ne marche qu'une fois le tag poussé)
+git tag -a site-vX.Y -m "Site X.Y"
 ```
 
-Une release n'est terminée que lorsque `site/` affiche la nouvelle version. L'envoi chez OVH reste
-manuel : à la fin, rappeler à l'utilisateur d'envoyer le contenu de `site/`.
+Une release n'est terminée que lorsque `site/` affiche la nouvelle version. L'envoi chez OVH est fait par
+GitHub Actions (`.github/workflows/deploiement.yml`) quand un tag `site-vX.Y` est poussé (les tags `vX.Y.Z` sont les
+versions de l'outil sur la plateforme des profs et ne touchent pas au site) : tests, vérification que
+`scorm-builder.html` correspond aux sources et que le pied de page de `site/index.html` pointe vers ce tag (`releases/tag/site-vX.Y`),
+construction puis envoi SFTP. À la fin, rappeler à l'utilisateur de pousser le commit et le tag, puis de
+vérifier l'exécution dans l'onglet Actions. Réglages (secrets `OVH_*`, variable `OVH_DOSSIER`) : en tête du
+workflow. « Run workflow » teste et construit sans rien envoyer.
 
 ## Site de présentation : `site/`
 

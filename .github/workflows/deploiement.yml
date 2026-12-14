@@ -1,0 +1,154 @@
+# Publication du site : tests, construction du dossier site/, envoi chez OVH.
+#
+# Pousser un tag site-vX.Y déclenche tout (les tags vX.Y.Z sont les versions de l'outil, publiées sur la
+# plateforme des profs par son propre dépôt : ils ne touchent pas au site). « Run workflow » (onglet Actions) fait les tests et construit
+# le site, sans rien envoyer : le dossier produit se télécharge depuis la page de l'exécution.
+#
+# Réglages à créer sur GitHub (Settings › Secrets and variables › Actions) :
+#   secrets    OVH_HOTE          serveur SFTP, ex. ftp.cluster0XX.hosting.ovh.net
+#              OVH_UTILISATEUR   identifiant SFTP
+#              OVH_MOT_DE_PASSE  mot de passe SFTP
+#              OVH_CLE_SERVEUR   sortie de « ssh-keyscan <serveur> » : l'envoi refuse tout autre serveur
+#   variables  OVH_DOSSIER       dossier distant du site, ex. www/simulateur
+#              OVH_PORT          facultatif, 22 par défaut
+
+name: Déploiement
+
+on:
+  push:
+    tags: ['site-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploiement-ovh
+  cancel-in-progress: false
+
+jobs:
+  verifier:
+    name: Tests et construction du site
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: scorm-builder.html correspond aux sources
+        run: |
+          python tools/build.py --rebuild
+          git diff --ignore-cr-at-eol --exit-code --stat -- scorm-builder.html
+
+      - name: Tests unitaires
+        run: node tests/sim-tests.js
+
+      - name: Tests de la barre commune
+        if: hashFiles('tests/barre-tests.js') != ''
+        run: node tests/barre-tests.js
+
+      - name: Tests du branchement sur la plateforme
+        if: hashFiles('tests/plateforme-tests.js') != ''
+        run: node tests/plateforme-tests.js
+
+      - name: Validation du builder
+        run: python tools/validate.py
+
+      # Les tests navigateur utilisent le Chrome déjà installé sur la machine GitHub.
+      - name: Tests navigateur
+        run: |
+          npm --prefix tests/e2e ci
+          npm --prefix tests/e2e test
+
+      - name: Traces des tests navigateur en échec
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: traces-tests-navigateur
+          path: tests/e2e/test-results/
+          if-no-files-found: ignore
+
+      - name: Le site affiche la version publiée
+        if: startsWith(github.ref, 'refs/tags/site-v')
+        run: |
+          if ! grep -qF "releases/tag/${GITHUB_REF_NAME}\"" site/index.html; then
+            echo "::error::site/index.html n'affiche pas ${GITHUB_REF_NAME} : mettez le site à jour avant de poser le tag."
+            exit 1
+          fi
+
+      - name: Construction du site
+        run: python tools/build_site.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site/
+          if-no-files-found: error
+
+  deployer:
+    name: Envoi chez OVH
+    needs: verifier
+    if: startsWith(github.ref, 'refs/tags/site-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+
+      - name: Installer lftp
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+
+      - name: Envoyer le site
+        env:
+          OVH_HOTE: ${{ secrets.OVH_HOTE }}
+          OVH_UTILISATEUR: ${{ secrets.OVH_UTILISATEUR }}
+          LFTP_PASSWORD: ${{ secrets.OVH_MOT_DE_PASSE }}
+          OVH_CLE_SERVEUR: ${{ secrets.OVH_CLE_SERVEUR }}
+          OVH_DOSSIER: ${{ vars.OVH_DOSSIER }}
+          OVH_PORT: ${{ vars.OVH_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          manque=''
+          for nom in OVH_HOTE OVH_UTILISATEUR LFTP_PASSWORD OVH_CLE_SERVEUR OVH_DOSSIER; do
+            [ -n "${!nom}" ] || manque="$manque ${nom/LFTP_PASSWORD/OVH_MOT_DE_PASSE}"
+          done
+          if [ -n "$manque" ]; then
+            echo "::error::Réglages GitHub manquants :$manque"
+            exit 1
+          fi
+          # Le dossier est inséré dans les commandes lftp : caractères simples seulement, jamais « .. ».
+          if ! [[ "$OVH_DOSSIER" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$OVH_DOSSIER" == *..* ]]; then
+            echo "::error::OVH_DOSSIER n'est pas un chemin valide."
+            exit 1
+          fi
+          dossier="${OVH_DOSSIER%/}"
+
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$OVH_CLE_SERVEUR" > ~/.ssh/known_hosts
+
+          # Rien n'est effacé hors de demo/ et scenarios/, entièrement générés : un scénario retiré disparaît.
+          lftp <<COMMANDES
+          set cmd:fail-exit yes
+          set net:max-retries 3
+          set net:timeout 30
+          set sftp:connect-program "ssh -a -x -o StrictHostKeyChecking=yes"
+          open --env-password -u "$OVH_UTILISATEUR" -p $OVH_PORT sftp://$OVH_HOTE
+          mkdir -p -f "$dossier"
+          mirror --reverse --no-perms --verbose site/ "$dossier/"
+          mirror --reverse --no-perms --delete --verbose site/demo/ "$dossier/demo/"
+          mirror --reverse --no-perms --delete --verbose site/scenarios/ "$dossier/scenarios/"
+          bye
+          COMMANDES
