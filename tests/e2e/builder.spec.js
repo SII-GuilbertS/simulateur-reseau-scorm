@@ -2255,6 +2255,87 @@ test.describe('Barre du haut et menu ☰', () => {
   });
 });
 
+/* ── Import d'un projet Filius (.fls) ────────────────────────────────── */
+
+test.describe('Import d\'un projet Filius', () => {
+  const XML = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'filius-demo.xml'), 'utf8');
+  async function flsFile(entries = { 'projekt/konfiguration.xml': XML }, name = 'Maison.fls') {
+    const zip = new JSZip();
+    Object.entries(entries).forEach(([p, c]) => zip.file(p, c));
+    return { name, mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }) };
+  }
+  const nbDevs = (page) => page.evaluate(() => Object.keys(S.devs).length);
+
+  test('rapport à confirmer, puis réseau utilisable : ping depuis le terminal, activité vide', async ({ page }) => {
+    await page.goto(BUILDER_URL);
+    await page.locator('#gen-import-file').setInputFiles(await flsFile());
+    const dlg = page.locator('#fl-ovl');
+    await expect(dlg).toHaveClass(/open/);
+    await expect(page.locator('#fl-title')).toContainText('Maison');
+    await expect(dlg).toContainText('6 appareils');
+    await expect(dlg.locator('li[data-note="mail"]')).toContainText('Serveur');
+    await expect(dlg.locator('li[data-note="nat"]')).toContainText('Box');
+    await expect(dlg).not.toContainText('remplace le réseau');          // builder vierge : rien à perdre
+    expect(await nbDevs(page)).toBe(0);                                 // rien n'est changé avant la confirmation
+
+    await page.locator('#fl-confirm').click();
+    await expect(dlg).not.toHaveClass(/open/);
+    await expect(page.locator('.bld-notif', { hasText: 'importé' })).toBeVisible();
+    expect(await nbDevs(page)).toBe(6);
+    await expect(page.locator('#canvas')).toContainText('PC d’Alice');
+    await expect(page.locator('#canvas')).toContainText('Réseau d’Alice');
+    const terminal = await runInTerminal(page, 'PC d’Alice', 'ping 192.168.2.100');
+    await expect(terminal).toContainText(/TTL=62/);
+    await openEval(page);
+    await expect(page.locator('#ev-title')).toHaveValue('Maison');
+    expect(await page.evaluate(() => hasUnsavedWork())).toBe(true);     // alerte avant fermeture
+  });
+
+  test('Annuler et Échap gardent le réseau en cours ; la fenêtre prévient qu\'il serait remplacé', async ({ page }) => {
+    await openBuilderWith(page, 'reseau-maison');
+    const before = await nbDevs(page);
+    const dlg = page.locator('#fl-ovl');
+    await page.locator('#gen-import-file').setInputFiles(await flsFile());
+    await expect(dlg).toContainText('remplace le réseau');
+    await dlg.locator('.wz-btn.sec').click();
+    await expect(dlg).not.toHaveClass(/open/);
+    await page.locator('#gen-import-file').setInputFiles(await flsFile());   // le même fichier peut être rechoisi
+    await expect(dlg).toHaveClass(/open/);
+    await page.keyboard.press('Escape');
+    await expect(dlg).not.toHaveClass(/open/);
+    expect(await nbDevs(page)).toBe(before);
+  });
+
+  test('un fichier qui n\'est pas un projet Filius est refusé avec un message', async ({ page }) => {
+    await openBuilderWith(page, 'reseau-maison');
+    const before = await nbDevs(page);
+    for (const file of [
+      await flsFile({ 'autre.txt': 'x' }, 'autre.fls'),
+      { name: 'texte.fls', mimeType: 'application/zip', buffer: Buffer.from('pas une archive') },
+      await flsFile({ 'projekt/konfiguration.xml': '<java></java>' }, 'vide.fls'),
+    ]) {
+      await page.evaluate(() => document.querySelectorAll('.bld-notif').forEach((n) => n.remove()));
+      await page.locator('#gen-import-file').setInputFiles(file);
+      await expect(page.locator('.bld-notif', { hasText: 'Import Filius impossible' })).toBeVisible();
+      await expect(page.locator('#fl-ovl')).not.toHaveClass(/open/);
+    }
+    expect(await nbDevs(page)).toBe(before);
+  });
+
+  test('l\'activité importée s\'exporte : l\'élève reçoit le réseau et la page web en texte', async ({ page }, testInfo) => {
+    await page.goto(BUILDER_URL);
+    await page.locator('#gen-import-file').setInputFiles(await flsFile());
+    await page.locator('#fl-confirm').click();
+    await expect(page.locator('.bld-notif', { hasText: 'importé' })).toBeVisible();
+    const file = await exportFile(page, 'html', testInfo.outputPath('eleve.html'));
+    await page.goto(pathToFileURL(file).href);
+    await expect(page.locator('#canvas')).toContainText('PC d’Alice');
+    const browser = await studentBrowse(page, 'Portable', 'www.alice.fr');
+    await expect(browser).toContainText('Chez Alice');
+    await expect(browser).toContainText('écrite en HTML');
+  });
+});
+
 /* ── Évaluation dans le bandeau du bas ───────────────────────────────── */
 
 test.describe('Bandeau Évaluation', () => {

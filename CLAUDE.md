@@ -137,9 +137,36 @@ template décodé, vérifie leur syntaxe (`node --check`), l'absence de résidus
 fonctionnalités (ex. système de badges retiré), et la présence de fonctions critiques attendues
 dans chaque partie.
 
-## Tests : `node tests/sim-tests.js` → doit afficher 453/453
+## Import d'un projet Filius (`.fls`)
 
-Suite de 453 tests Node.js, exécutée sans navigateur via un sandbox
+« 📂 Ouvrir » accepte aussi un `.fls`. Deux blocs maintenus à la main dans le JS du builder, après `WizardUI` :
+**FILIUS** (`FILIUS-START` … `FILIUS-END`, `FiliusImport.fromXML(xml, titre)`, sans interface, extrait par
+`tests/sim-tests.js`) puis `FiliusUI` (lecture de l'archive par JSZip, fenêtre `#fl-ovl` : « Repris » et « À
+vérifier », rien n'est remplacé avant « Importer » ; ensuite `markUnsaved()`).
+
+Un `.fls` est un ZIP contenant `projekt/konfiguration.xml`, écrit par `java.beans.XMLEncoder` : une chaîne de
+version puis les listes `GUIKnotenItem` (appareils), `GUIKabelItem` (liaisons) et `GUIDocuItem` (cadres et textes).
+Il ne contient ni objectifs ni pannes : l'activité importée est vide. Le bloc a son propre lecteur XML (le même
+dans Chrome et dans Node) et interprète les instructions de XMLEncoder. Pièges, tous couverts par
+`tests/fixtures/filius-demo.xml` (écrit à la main) :
+- les valeurs par défaut ne sont pas écrites (interface en 192.168.0.10/24, WAN d'une box en 42.0.0.10/8) ;
+- des valeurs par défaut lues sur un objet sont réutilisées ailleurs par référence (`defaultValue` : `iconTextGap`,
+  port 53 d'un serveur DNS…, y compris comme coordonnée) ;
+- trois écritures des positions selon la version de Java (arguments du constructeur, `getField`, instructions
+  imbriquées dans une référence).
+
+Correspondances : ordinateur avec service web, DNS ou DHCP → serveur ; Gateway → box ; modem → switch ; liaison
+sans fil vers un switch → câble ; la passerelle d'un routeur → route par défaut ; pages web → texte (`htmlMode`
+faux : le navigateur de l'élève n'affiche que du texte, et rien du fichier n'est exécuté) ; noms débarrassés des
+caractères HTML. Les postes en DHCP demandent une adresse à l'import (`settle`) ; les positions sont écartées
+(`spread`). Ce qui n'est pas repris est listé dans le rapport (table `NOTES`) : toute nouvelle limite s'y ajoute.
+
+Le lecteur a été essayé sur 12 des 18 exemples du dépôt Filius (`beispiele/`, sous GPL : ne pas les copier dans le
+projet, ni de code de Filius). Écarts du moteur constatés sur ces exemples, voir `TODO.md`.
+
+## Tests : `node tests/sim-tests.js` → doit afficher 471/471
+
+Suite de 471 tests Node.js, exécutée sans navigateur via un sandbox
 `vm.createContext()` qui extrait le JS directement de `scorm-builder.html` (pas de
 `src/` directement — donc **toujours rebuild avant de tester** un changement du moteur).
 
@@ -156,7 +183,8 @@ sauvegarde et reprise, fichier ou session abîmés refusés avant de remplacer l
 sauvegarde refusée par le LMS signalée, sauvegarde temporisée (une minuterie, un envoi seulement si le réseau a changé), annuler et rétablir (appareil supprimé retrouvé, pas groupés, pas sans effet sautés, lecture seule), cœur réseau exécuté seul sans navigateur (`linkCheck`, scénarios chargés, évalués et mis en panne), et pour chaque fichier de `scenarios/` : cohérence, ordre de la liste complet, score de 0 à l'ouverture, score
 de 100 une fois le réseau corrigé, score sous le seuil tant que les pannes ne sont pas réparées. Le contrôle du corrigé (`ActivityWizard.review` : corrigé complet ou non, commandes rejouées, poste au choix, poste à ajouter) a sa suite, comme les pannes sans effet et le rejeu du DHCP (bail conservé à la redemande), et comme l'appareil « à ajouter par l'élève » (retiré à l'ouverture avec ses câbles, ajouté et validé par l'élève, contrôle du corrigé, poste oublié dans le réseau de départ). Les mêmes règles sont vérifiées sur chaque
 modèle de l'assistant « Nouvelle activité » (36 combinaisons : 3 types × 3 thèmes × 3 difficultés, plus le type « Réseau Internet » × 3 thèmes propres × 3 difficultés ; 3 tirages) et sur chaque variante des
-4 scénarios. Non couverts : rendu de l'interface et `EvalModule`/`GenModule` du builder (exports).
+4 scénarios. L'import Filius a sa suite (lecture du XML, correspondances, réseau importé qui fonctionne, rapport,
+fichiers refusés). Non couverts : rendu de l'interface et `EvalModule`/`GenModule` du builder (exports).
 
 Les règles d'évaluation sont dans `src/net-core.js`, partagées par le builder et l'élève
 (`checkObjectiveStatic`, `evaluateObjectives`, `recordDynamicEvent`). Un objectif n'est acquis que
@@ -175,7 +203,7 @@ change, mettre à jour le hook en plus de cette documentation.
 
 **À lancer après chaque modification du moteur.**
 
-## Tests navigateur : `npm --prefix tests/e2e test` → 77 tests
+## Tests navigateur : `npm --prefix tests/e2e test` → 81 tests
 
 Suite Playwright dans `tests/e2e/` (`npm --prefix tests/e2e ci` la première fois), avec le Chrome du
 poste. Elle couvre ce que `sim-tests.js` n'exécute pas : import et export depuis l'interface du builder,
@@ -193,7 +221,8 @@ faux puis corrigé chez l'élève), l'assistant
 (suite « Souris sur le schéma » : appareil glissé depuis la palette, déplacement d'un appareil avec ses câbles,
 câblage au clic avec aperçu, annulations et refus, liaison WiFi, sélection et suppression d'un câble, double-clic
 qui ouvre le bureau sans déplacer l'appareil, glisser suivi d'un clic qui ne l'ouvre pas, même comportement chez
-l'élève quel que soit le bouton de mode, lecture seule de la vue Départ élève), contenu du ZIP, note, statut et reprise avec un LMS simulé. Toute erreur JavaScript fait
+l'élève quel que soit le bouton de mode, lecture seule de la vue Départ élève), l'import d'un projet Filius
+(rapport, annulation, fichier refusé, export élève), contenu du ZIP, note, statut et reprise avec un LMS simulé. Toute erreur JavaScript fait
 échouer le test en cours. Elle lit `scorm-builder.html` : rebuild d'abord.
 
 Non couverts : vrai Moodle, déplacement et redimensionnement des cadres et des textes, le reste de l'énoncé imprimable (seul son plan
@@ -335,7 +364,7 @@ sur la route du corrigé ; `FAULT_REPAIR_CHECKS`, `FAULT_FIXES`), l'assistant au
 - **Le builder s'ouvre vierge** : on reprend un travail par « 📂 Ouvrir » (scénario `.json`). Les exports SCORM,
   HTML et énoncé ne comptent pas comme un enregistrement (alerte à la fermeture, voir plus haut).
 - **Hook de commit partagé** : `.git/hooks/pre-commit` (un seul pour tous les dossiers de travail) exige
-  exactement 453/453 tests unitaires. Une branche plus ancienne qui n'a pas les tests récents sera refusée
+  exactement 471/471 tests unitaires. Une branche plus ancienne qui n'a pas les tests récents sera refusée
   au commit tant qu'elle n'est pas remise à jour sur `master`.
 - **Tests navigateur** : `importScenarioFile` (dans `builder.spec.js`) attend la fin réelle d'un import ; un
   clic dans le menu ☰ avant la fin est annulé par l'import (cause d'expirations intermittentes d'une minute).
@@ -348,7 +377,7 @@ sur la route du corrigé ; `FAULT_REPAIR_CHECKS`, `FAULT_FIXES`), l'assistant au
   libellés corrigés). Pour les relire : `pymupdf` est installé (`import fitz`), convertir chaque page en PNG
   (`page.get_pixmap(dpi=105).save(...)`) puis lire les images ; la police des PDF ne rend ni les émojis ni
   ↶ ↷ (carrés noirs) : écrire le nom du bouton en toutes lettres dans `tools/gen_docs.py`.
-- **Résultat de la dernière session** : version 2.0 (tag `v2.0`), 412 tests unitaires et 56 tests navigateur. Version 2.1 (tag `v2.1`) : 453 et 77, documentation, README et site refaits. Après la refonte de l'interface : 412 et 73 ; après l'assistant (difficulté 1-3, postes à ajouter) : 422 et 74 ; après le routage (étape 3) : 428 et 76 ; après le type Réseau Internet (étape 4) : 453 et 77.
+- **Résultat de la dernière session** : version 2.0 (tag `v2.0`), 412 tests unitaires et 56 tests navigateur. Version 2.1 (tag `v2.1`) : 453 et 77, documentation, README et site refaits. Après la refonte de l'interface : 412 et 73 ; après l'assistant (difficulté 1-3, postes à ajouter) : 422 et 74 ; après le routage (étape 3) : 428 et 76 ; après le type Réseau Internet (étape 4) : 453 et 77. Après l'import Filius : 471 et 81.
   Point connu : `reseau-lycee` affiche « P7 sans points » dans l'onglet Contrôle (panne sans objectif de réparation).
 
 ## Scénarios
@@ -389,7 +418,7 @@ de créer une version stable/release, par exemple :
 Workflow release :
 ```bash
 # 1. S'assurer que les tests passent
-node tests/sim-tests.js    # → 453/453
+node tests/sim-tests.js    # → 471/471
 
 # 2. Mettre à jour tools/gen_docs.py si de nouvelles fonctionnalités méritent d'être documentées
 # 3. Régénérer les PDFs
@@ -437,6 +466,6 @@ Code sous PolyForm Noncommercial 1.0.0 (`LICENSE`), contenus sous CC BY-NC-SA 4.
 | `tools/build_site.py` | Met à jour le dossier `site/` : copie builder, docs et scénarios, génère les démos élèves |
 | `tools/validate.py` | Check pré-commit : syntaxe JS (tout le script du builder, modules après `STUDENT_TEMPLATE` compris), résidus, fonctions critiques présentes |
 | `tools/push.sh` | Raccourci : ajoute une liste de fichiers, commite et pousse |
-| `tests/sim-tests.js` | Suite de 453 tests Node.js |
+| `tests/sim-tests.js` | Suite de 471 tests Node.js |
 | `tests/e2e/` | Suite Playwright : builder et exports dans Chrome |
 | `tools/gen_docs.py` | Génère `docs/doc-prof.pdf` et `docs/doc-eleve.pdf` via reportlab. Appelé par `python3 tools/build.py --docs` |

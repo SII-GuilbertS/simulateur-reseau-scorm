@@ -396,6 +396,9 @@ body{padding-top:0}/* nav is flex child */
 .wz-report li{padding:2px 0}
 .wz-report li.warn{color:#9c4221}
 .wz-empty{color:#718096;font-size:.85em}
+.fl-box{width:min(620px,96vw)}
+.fl-body{padding:14px 20px 6px;overflow-y:auto}
+.fl-who{color:#4a5568}
 .wz-foot{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid #e2e8f0;background:#fff;flex-wrap:wrap}
 .wz-sp{flex:1}
 .wz-btn{padding:8px 14px;border-radius:7px;font-weight:700;font-size:.84em;cursor:pointer;font-family:inherit;border:1px solid #cbd5e0;background:#fff;color:#2d3748}
@@ -433,7 +436,7 @@ body{padding-top:0}/* nav is flex child */
     <div class="bld-menu" id="file-menu" role="menu">
       <button type="button" role="menuitem" id="btn-wizard"  onclick="BldMenu.run('wizard')"  title="Créer une activité à partir d'un modèle : type, thème et niveau">✨ Nouvelle activité…</button>
       <button type="button" role="menuitem" id="btn-new"     onclick="BldMenu.run('new')"     title="Repartir d'un builder vierge">📄 Nouveau (vierge)</button>
-      <button type="button" role="menuitem" id="btn-open"    onclick="BldMenu.run('open')"    title="Ouvrir une activité enregistrée (scénario .json)">📂 Ouvrir…</button>
+      <button type="button" role="menuitem" id="btn-open"    onclick="BldMenu.run('open')"    title="Ouvrir une activité enregistrée (scénario .json) ou importer un projet Filius (.fls)">📂 Ouvrir…</button>
       <button type="button" role="menuitem" id="btn-save"    onclick="BldMenu.run('save')"    title="Enregistrer l'activité en cours (scénario .json : réseau corrigé, objectifs et pannes)">💾 Enregistrer</button>
       <button type="button" role="menuitem" id="btn-variant" onclick="BldMenu.run('variant')" title="Décliner l'activité en cours : plus guidée, plus exigeante, autres pannes">🔀 Variante…</button>
       <div class="mi-sep"></div>
@@ -465,7 +468,7 @@ body{padding-top:0}/* nav is flex child */
     <div class="score-badge" id="hdr-score" onclick="bldScoreClick()" title="Voir le détail des objectifs" style="cursor:pointer">📋 Corrigé : aucun objectif</div>
     <div id="score-details"></div>
   </div>
-  <input type="file" id="gen-import-file" accept=".json" style="display:none" onchange="GenModule.importScenario(event)"/>
+  <input type="file" id="gen-import-file" accept=".json,.fls" style="display:none" onchange="GenModule.importScenario(event)"/>
 </div>
 
 <!-- ══ BARRE DE VUE (Départ élève / Test) ═══════════════ -->
@@ -693,6 +696,18 @@ body{padding-top:0}/* nav is flex child */
     </div>
   </div>
 </div><!-- /#bld-overlay-gen -->
+
+<!-- Import d'un projet Filius : rapport à confirmer (FiliusUI) -->
+<div id="fl-ovl" class="wz-ovl" onclick="if(event.target===this)FiliusUI.close()">
+  <div class="wz-box fl-box" role="dialog" aria-modal="true" aria-labelledby="fl-title">
+    <div class="wz-hdr"><span id="fl-title">📥 Importer un projet Filius</span><button type="button" class="wz-x" onclick="FiliusUI.close()" title="Fermer">✕</button></div>
+    <div id="fl-body" class="fl-body"></div>
+    <div class="wz-foot"><span class="wz-sp"></span>
+      <button type="button" class="wz-btn sec" onclick="FiliusUI.close()">Annuler</button>
+      <button type="button" class="wz-btn main" id="fl-confirm" onclick="FiliusUI.confirm()">Importer</button>
+    </div>
+  </div>
+</div>
 
 
 <!-- ══ SCRIPTS ══════════════════════════════════════════════ -->
@@ -4474,6 +4489,11 @@ function markSaved(){
   clearTimeout(_fpTimer);
   _fpTimer=setTimeout(function(){try{SAVED_FP=workFingerprint();}catch(e){}},800);
 }
+/* Travail qui n'existe dans aucun scénario enregistré (projet Filius importé) : à signaler avant de fermer. */
+function markUnsaved(){
+  clearTimeout(_fpTimer);
+  SAVED_FP='';
+}
 function hasUnsavedWork(){
   if(SAVED_FP===null)return false;
   try{return workFingerprint()!==SAVED_FP;}catch(e){return false;}
@@ -6069,6 +6089,8 @@ var GenModule = (function() {
     // Appel direct depuis loadTopology avec objet déjà parsé
     if(prearsed){ try{ _applyScenario(prearsed); markSaved(); }catch(ex){ bldNotif('❌ Import échoué : '+ex.message,'err'); } return; }
     var file = ev.target.files[0]; if(!file) return;
+    // Projet Filius : converti, avec un rapport à confirmer avant de remplacer le réseau
+    if(/\.fls$/i.test(file.name)){ ev.target.value = ''; FiliusUI.open(file); return; }
     var reader = new FileReader();
     reader.onload = function(e) {
       try {
@@ -7753,6 +7775,558 @@ var WizardUI=(function(){
     if(e.key==='Escape'&&ovl()&&ovl().classList.contains('open')){close();e.stopPropagation();}
   },true);
   return {open:open,close:close,set:set,reroll:reroll,create:create};
+})();
+
+
+/* FILIUS-START ──────────────────────────────────────────────
+   Import d'un projet Filius (.fls) : une archive ZIP dont projekt/konfiguration.xml est écrit par
+   java.beans.XMLEncoder. Fonctions sans interface (texte XML → scénario {network, activity} et
+   rapport) ; tests/sim-tests.js extrait ce bloc. La fenêtre d'import (FiliusUI) suit.
+   Le fichier vient de l'extérieur : noms et adresses sont filtrés, les pages web deviennent du texte. */
+var FiliusImport=(function(){
+  'use strict';
+  var MAX_XML=20e6,MAX_DEPTH=400,MAX_INDEX=10000;
+  var VALUE_TAGS=['object','string','int','boolean','long','short','byte','char','float','double','null','class','array'];
+  var SWING={CENTER:0,TOP:1,LEFT:2,BOTTOM:3,RIGHT:4,LEADING:10,TRAILING:11,HORIZONTAL:0,VERTICAL:1};
+  function has(o,k){return Object.prototype.hasOwnProperty.call(o,k);}
+
+  /* ── XML : le sous-ensemble qu'écrit XMLEncoder ── */
+  function unescapeXML(s){
+    return s.replace(/&(#x[0-9a-fA-F]+|#\d+|lt|gt|amp|quot|apos);/g,function(m,e){
+      if(e.charAt(0)!=='#')return {lt:'<',gt:'>',amp:'&',quot:'"',apos:"'"}[e];
+      var n=e.charAt(1)==='x'?parseInt(e.slice(2),16):parseInt(e.slice(1),10);
+      return n<=0x10FFFF?String.fromCodePoint(n):'';
+    });
+  }
+  function parseXML(src){
+    var re=/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([A-Za-z_][\w.-]*)((?:\s+[\w:.-]+="[^"]*")*)\s*(\/?)>|([^<]+)|</g;
+    var root={tag:'',at:{},parts:[]},stack=[root],m;
+    while((m=re.exec(src))){
+      var top=stack[stack.length-1];
+      if(m[5]!==undefined){top.parts.push(unescapeXML(m[5]));continue;}
+      if(m[2]===undefined){if(m[0]==='<')throw new Error('XML illisible');continue;}
+      if(m[1]){
+        if(top.tag!==m[2])throw new Error('XML illisible : balise « '+m[2]+' » mal fermée');
+        stack.pop();continue;
+      }
+      var el={tag:m[2],at:Object.create(null),parts:[]},a,ar=/([\w:.-]+)="([^"]*)"/g;
+      while((a=ar.exec(m[3])))el.at[a[1]]=unescapeXML(a[2]);
+      top.parts.push(el);
+      if(!m[4]){stack.push(el);if(stack.length>MAX_DEPTH)throw new Error('XML trop imbriqué');}
+    }
+    if(stack.length!==1)throw new Error('XML incomplet');
+    return root;
+  }
+  function elements(el){return el.parts.filter(function(p){return typeof p!=='string';});}
+  function textOf(el){
+    return el.parts.map(function(p){
+      if(typeof p==='string')return p;
+      return p.tag==='char'?String.fromCharCode(parseInt(String(p.at.code||'').replace('#x','0x').replace('#',''),undefined)||32):'';
+    }).join('');
+  }
+
+  /* ── Objets décrits par XMLEncoder ──
+     Le fichier est un programme : créer un objet, lire une propriété, ajouter à une liste. Les valeurs
+     par défaut des objets Java n'y figurent pas, et certaines sont réutilisées par référence. */
+  function Obj(cls){
+    this.cls=cls||'';this.p=Object.create(null);this.items=[];this.map=Object.create(null);this.args=[];
+  }
+  function defaultValue(owner,prop){
+    var fixed={iconTextGap:4,verticalTextPosition:0,displayedMnemonicIndex:-1,maxPriority:10};
+    if(has(fixed,prop))return fixed[prop];
+    if(prop==='port'){
+      if(/DNSServer/.test(owner.cls))return 53;
+      if(/DHCPServer/.test(owner.cls))return 67;
+      if(/WebServer/.test(owner.cls))return 80;
+    }
+    return undefined;
+  }
+  function decode(xml){
+    var ids=Object.create(null);
+    function ref(id){return id in ids?ids[id]:(ids[id]=new Obj('?'+id));}
+    function value(el){
+      var v=raw(el),id=el.at.id;
+      if(id&&el.tag!=='object'&&el.tag!=='array')ids[id]=v;
+      return v;
+    }
+    function raw(el){
+      var t=el.tag;
+      if(t==='string')return textOf(el);
+      if(t==='int'||t==='long'||t==='short'||t==='byte')return parseInt(textOf(el),10);
+      if(t==='boolean')return textOf(el).trim()==='true';
+      if(t==='null')return null;
+      if(t==='char'||t==='float'||t==='double'||t==='class')return textOf(el);
+      if(el.at.idref){
+        var r=ref(el.at.idref);
+        if(r instanceof Obj)body(r,el);   // anciennes versions : instructions imbriquées dans une référence
+        return r;
+      }
+      if(el.at.field&&el.at['class']==='javax.swing.SwingConstants'&&has(SWING,el.at.field))return SWING[el.at.field];
+      var o=new Obj(el.at['class']);
+      if(el.at.id)ids[el.at.id]=o;
+      body(o,el);
+      return o;
+    }
+    function body(target,el){
+      elements(el).forEach(function(c){
+        if(c.tag==='void')statement(target,c);
+        else if(VALUE_TAGS.indexOf(c.tag)>=0)target.args.push(value(c));
+      });
+    }
+    function statement(target,el){
+      var kids=elements(el);
+      var vals=kids.filter(function(c){return VALUE_TAGS.indexOf(c.tag)>=0;});
+      var subs=kids.filter(function(c){return c.tag==='void';});
+      var prop=el.at.property,meth=el.at.method,idx=el.at.index,result;
+      if(el.at.idref)target=ref(el.at.idref);
+      if(!(target instanceof Obj))return;
+      if(prop!==undefined){
+        if(vals.length){target.p[prop]=value(vals[0]);return;}
+        result=target.p[prop];
+        if(result===undefined&&!subs.length)result=defaultValue(target,prop);
+        if(result===undefined)result=target.p[prop]=new Obj('?'+prop);
+      } else if(idx!==undefined){
+        var i=parseInt(idx,10);
+        if(!(i>=0&&i<MAX_INDEX))return;
+        while(target.items.length<=i)target.items.push(null);
+        if(vals.length){target.items[i]=value(vals[0]);return;}
+        if(target.items[i]===null)target.items[i]=new Obj('?item');
+        result=target.items[i];
+      } else if(meth==='add'){
+        if(vals.length)target.items.push(value(vals[0]));
+        return;
+      } else if(meth==='put'){
+        if(vals.length>1){var key=value(vals[0]);target.map[key]=value(vals[1]);}
+        return;
+      } else if(meth==='get'&&vals.length){
+        var k=value(vals[0]);
+        result=target.map[k]||(target.map[k]=new Obj(String(k)));
+      } else if(meth==='getField'&&vals.length){   // java.awt.Rectangle : champs écrits un à un
+        result=new Obj('field:'+value(vals[0]));
+      } else if(meth==='set'&&target.cls.indexOf('field:')===0&&vals.length>1){
+        var owner=value(vals[0]),v=value(vals[1]);
+        if(owner instanceof Obj)owner.p[target.cls.slice(6)]=v;
+        return;
+      } else {   // appels sans intérêt pour le réseau (écouteurs de l'interface) ; isEnabled est réutilisé
+        if(el.at.id)ids[el.at.id]=meth==='isEnabled'?true:new Obj('?'+meth);
+        vals.forEach(value);
+        return;
+      }
+      if(el.at.id)ids[el.at.id]=result;
+      subs.forEach(function(s){statement(result,s);});
+    }
+    var java=elements(parseXML(xml)).filter(function(e){return e.tag==='java';})[0];
+    if(!java)throw new Error('ce n\'est pas un enregistrement XML de Filius');
+    return elements(java).filter(function(e){return VALUE_TAGS.indexOf(e.tag)>=0;}).map(value);
+  }
+
+  /* ── Lecture des valeurs ── */
+  function g(o){
+    for(var i=1;i<arguments.length;i++)o=o instanceof Obj?o.p[arguments[i]]:undefined;
+    return o;
+  }
+  function str(v){return typeof v==='string'?v:'';}
+  function num(v,dflt){return typeof v==='number'&&isFinite(v)?v:(dflt||0);}
+  function items(o){return o instanceof Obj?o.items:[];}
+  /* Libellé venu du fichier : sans les caractères qui ont un sens en HTML ou dans un attribut. */
+  function clean(s,max){
+    return str(s).replace(/[<>"&`\\]/g,'').replace(/'/g,'’').replace(/\s+/g,' ').trim().slice(0,max||40);
+  }
+  function addr(v){var s=str(v).trim();return s&&s!=='0.0.0.0'&&vIP(s)&&isValidUserIP(s)?s:'';}
+  function mask(v,dflt){var s=str(v).trim();return s&&s!=='0.0.0.0'&&isValidUserMask(s)?s:dflt;}
+  /* Fichiers du disque virtuel d'une machine : {chemin: contenu}. */
+  function files(node,prefix,out,depth){
+    items(node).forEach(function(child){
+      var u=g(child,'userObject');
+      if(typeof u==='string'){if(depth<20)files(child,prefix+u+'/',out,depth+1);}
+      else if(u instanceof Obj)out[prefix+str(g(u,'name'))]=str(g(u,'dateiInhalt'));
+    });
+    return out;
+  }
+  function fileNamed(fs,end){
+    var k=Object.keys(fs).filter(function(p){return p===end||p.slice(-end.length-1)==='/'+end;})[0];
+    return k===undefined?'':fs[k];
+  }
+  var ENTITIES={nbsp:' ',lt:'<',gt:'>',amp:'&',quot:'"',apos:"'",auml:'ä',ouml:'ö',uuml:'ü',Auml:'Ä',Ouml:'Ö',
+    Uuml:'Ü',szlig:'ß',eacute:'é',Eacute:'É',egrave:'è',ecirc:'ê',agrave:'à',acirc:'â',ccedil:'ç',ugrave:'ù',
+    ocirc:'ô',icirc:'î',euro:'€',copy:'©'};
+  function htmlToText(html){
+    return str(html).replace(/<!--[\s\S]*?-->/g,'').replace(/<(head|script|style)\b[\s\S]*?<\/\1\s*>/gi,'')
+      .replace(/\s+/g,' ')
+      .replace(/<\/?(br|p|h[1-6]|li|div|tr|ul|ol|table)\b[^>]*>/gi,'\n')
+      .replace(/<[^>]*>/g,'')
+      .replace(/&(#\d+|#x[0-9a-fA-F]+|\w+);/g,function(m,e){
+        if(e.charAt(0)==='#')return unescapeXML(m);
+        return has(ENTITIES,e)?ENTITIES[e]:m;
+      })
+      .split('\n').map(function(l){return l.trim();}).filter(Boolean).join('\n').slice(0,4000);
+  }
+  function hex(c,dflt){
+    var a=c instanceof Obj?c.args:[];
+    if(a.length<3||!a.slice(0,3).every(function(n){return typeof n==='number';}))return dflt;
+    return '#'+a.slice(0,3).map(function(n){return ('0'+Math.max(0,Math.min(255,n)).toString(16)).slice(-2);}).join('');
+  }
+  function darker(h){
+    return '#'+[1,3,5].map(function(i){return ('0'+Math.round(parseInt(h.substr(i,2),16)*0.6).toString(16)).slice(-2);}).join('');
+  }
+  function rect(r){
+    if(!(r instanceof Obj))return {x:0,y:0,w:0,h:0};
+    var a=r.args.length>=4?r.args:[r.p.x,r.p.y,r.p.width,r.p.height];
+    return {x:num(a[0]),y:num(a[1]),w:num(a[2],80),h:num(a[3],80)};
+  }
+
+  /* Écartement des positions : les cartes du simulateur sont plus grandes que les icônes de Filius. */
+  function spread(centers){
+    var best=1,least=Infinity;
+    [1,1.1,1.2,1.3,1.4,1.5,1.6,1.8].some(function(k){
+      var n=0;
+      centers.forEach(function(a,i){centers.slice(i+1).forEach(function(b){
+        if(Math.abs(a.x-b.x)*k<DW&&Math.abs(a.y-b.y)*k<DH)n++;
+      });});
+      if(n<least){least=n;best=k;}
+      return n===0;
+    });
+    return best;
+  }
+
+  /* Adresses : les postes en DHCP en demandent une, comme au lancement de la simulation dans Filius.
+     L'adresse enregistrée est gardée quand elle est dans la plage du serveur et libre. */
+  function settle(net,clients,note){
+    var keys=['devs','links','nid','frames','texts','activeLinks','animPhase','sel'],saved={};
+    keys.forEach(function(k){saved[k]=S[k];});
+    try{
+      applyNetworkData(net);
+      computeRoutes(true);
+      clients.forEach(function(id){
+        var d=S.devs[id],r=simDHCP(id);   // en cas d'échec, la configuration du fichier reste
+        if(r.ok&&d.type==='pc')d.ifaces[0].dhcpMode=true;
+        note(r.ok?'dhcpok':'dhcpko',d);
+      });
+    }finally{
+      keys.forEach(function(k){S[k]=saved[k];});
+    }
+  }
+
+  /* Ce qui mérite d'être signalé, dans l'ordre du rapport. warn : à vérifier ou non repris. */
+  var NOTES={
+    unknown:[true,'Appareils d\'un genre inconnu, non repris'],
+    modem:[true,'Modems remplacés par des switchs : la liaison entre deux modems n\'est pas reprise'],
+    badlink:[true,'Liaisons non reprises (extrémité introuvable ou en double)'],
+    mail:[true,'Messagerie (serveur ou client) : non simulée'],
+    app:[true,'Applications non simulées'],
+    firewall:[true,'Pare-feu activé : non simulé, tout le trafic passe'],
+    portfw:[true,'Redirection de ports : non simulée'],
+    nat:[true,'Box (passerelle domestique) : le simulateur ne masque pas son réseau privé (pas de NAT)'],
+    forward:[true,'Ordinateurs qui servent aussi de routeur : ici ils ne relaient pas les paquets'],
+    dupip:[true,'Même adresse IP sur plusieurs appareils : le simulateur les confond, même dans des réseaux séparés'],
+    badaddr:[true,'Adresses ou masques illisibles, laissés vides'],
+    recursive:[true,'Résolution DNS récursive (serveurs DNS qui s\'interrogent entre eux) : non reprise'],
+    records:[true,'Enregistrements DNS autres que des adresses (MX, NS…) : non repris'],
+    loopback:[true,'Serveur DNS « 127.0.0.1 » : le simulateur ne reconnaît pas cette adresse ; mettez l\'adresse de la machine'],
+    dhcpfixed:[true,'Adresses DHCP réservées à une machine : non reprises'],
+    dhcprouter:[true,'Serveur DHCP sur un routeur : non repris'],
+    dhcprange:[true,'Serveur DHCP sans plage d\'adresses valide : désactivé'],
+    dhcpko:[true,'Postes en DHCP sans réponse : l\'adresse enregistrée dans le fichier est gardée'],
+    wifiswitch:[true,'Liaisons sans fil vers un switch (point d\'accès) : remplacées par des câbles'],
+    images:[true,'Images et mise en forme des pages web : seul le texte est repris'],
+    dhcpok:[false,'Postes en DHCP : adresses attribuées à l\'import']
+  };
+
+  /* Texte de konfiguration.xml → {scenario, report:{taken:[…], notes:[{text, warn, names}]}}. */
+  function fromXML(xml,title){
+    if(typeof xml!=='string'||xml.length>MAX_XML)throw new Error('fichier trop volumineux');
+    var lists=decode(xml).filter(function(o){return o instanceof Obj;});
+    function listOf(cls){
+      var l=lists.filter(function(o){return o.items.some(function(i){return i instanceof Obj&&i.cls.slice(-cls.length)===cls;});})[0];
+      return l?l.items.filter(function(i){return i instanceof Obj&&i.cls.slice(-cls.length)===cls;}):[];
+    }
+    var nodes=listOf('GUIKnotenItem'),cables=listOf('GUIKabelItem'),docs=listOf('GUIDocuItem');
+    if(!nodes.length)throw new Error('aucun appareil Filius dans ce fichier');
+
+    var found={};
+    /* who : un appareil (son nom est lu à la fin, il peut changer à l'import) ou un libellé. */
+    function note(key,who){
+      var n=found[key]||(found[key]=[]);
+      if(who&&n.indexOf(who)<0)n.push(who);
+    }
+    var net={devs:{},links:{},frames:{},texts:{},nid:1},byNode=[],names={},clients=[],placed=[],namedByIP=[];
+    function unique(base){
+      var name=base,i=2;
+      while(has(names,name))name=base+' ('+(i++)+')';
+      names[name]=true;
+      return name;
+    }
+    var count={pc:0,server:0,'switch':0,router:0,wifi_router:0,web:0,dns:0,dhcp:0,routes:0,rip:0};
+    var KINDS={Rechner:'pc',Notebook:'pc',Switch:'switch',Vermittlungsrechner:'router',Gateway:'wifi_router',Modem:'switch'};
+
+    nodes.forEach(function(n){
+      var k=g(n,'knoten'),kind=k instanceof Obj?k.cls.split('.').pop():'';
+      var label=clean(g(n,'imageLabel','text'));
+      if(!has(KINDS,kind)){note('unknown',clean(g(k,'name'))||label||kind);return;}
+      var type=KINDS[kind],host=type==='pc';
+      var nics=items(g(k,'netzwerkInterfaces'));
+      var firstIP=addr(g(nics[0],'ip')||'192.168.0.10');
+      var byIP=g(k,'useIPAsName')===true&&!!firstIP;
+      var name=unique((byIP?firstIP:clean(g(k,'name')))||label||firstIP||DT[type].label);
+
+      var sw=g(k,'systemSoftware'),apps=g(sw,'installierteAnwendungen'),active={};
+      if(apps instanceof Obj)Object.keys(apps.map).forEach(function(key){
+        var short=key.split('.').pop(),app=apps.map[key],on=g(app,'aktiv')===true;
+        if(/^Email/.test(short)){note('mail',name);return;}
+        if(short==='Firewall'&&g(app,'activated')===true)note('firewall',name);
+        var plugins=g(app,'plugins');   // pare-feu d'une box ou d'un routeur : réglé dans sa page web interne
+        if(plugins instanceof Obj)Object.keys(plugins.map).forEach(function(pk){
+          if(g(plugins.map[pk],'firewall','activated')===true)note('firewall',name);
+        });
+        if(!host)return;
+        if(on)active[short]=app;
+        if(/^(PeerToPeerAnwendung|ClientBaustein|ServerBaustein)$/.test(short)||(on&&!/^(WebServer|DNSServer|Firewall)$/.test(short)))
+          note('app',name);
+      });
+      var dhcp=g(sw,'DHCPServer'),dhcpOn=g(dhcp,'aktiv')===true;
+      var server=host&&!!(active.WebServer||active.DNSServer||dhcpOn);
+      if(server)type='server';
+      if(kind==='Modem')note('modem',name);
+      if(type==='wifi_router')note('nat',name);
+
+      var id='d'+(net.nid++),r=rect(g(n,'imageLabel','bounds'));
+      var d={id:id,type:type,name:name,x:0,y:0,mac:macOf(id),ifaces:[],
+        http:{on:false,title:'Ma page web',content:'',htmlMode:false},dns:{on:false,records:{}},serverFiles:{},
+        dhcp:{on:false,start:'192.168.1.100',end:'192.168.1.200',mask:'255.255.255.0',gateway:'',dns:''},staticRoutes:[]};
+      if(type==='pc')d.kind=kind==='Notebook'?'laptop':'desktop';
+
+      /* Interfaces : Filius n'écrit pas les valeurs par défaut (192.168.0.10/24, WAN d'une box en 42.0.0.10/8) */
+      var total=type==='switch'?0:type==='router'?Math.max(1,nics.length):type==='wifi_router'?2:1;
+      for(var j=0;j<total;j++){
+        var c=nics[j],wan=type==='wifi_router'&&j===0;
+        var ipRaw=g(c,'ip'),maskRaw=g(c,'subnetzMaske');
+        var f={name:type==='wifi_router'?['WAN','WiFi'][j]:'eth'+j,
+          ip:ipRaw===undefined?(wan?'42.0.0.10':'192.168.0.10'):addr(ipRaw),
+          mask:maskRaw===undefined?(wan?'255.0.0.0':'255.255.255.0'):mask(maskRaw,'255.255.255.0')};
+        if((str(ipRaw)&&str(ipRaw)!=='0.0.0.0'&&!f.ip)||(str(maskRaw)&&str(maskRaw)!=='0.0.0.0'&&mask(maskRaw,'')===''))note('badaddr',name);
+        if(type==='pc'||type==='server'){
+          f.gateway=addr(g(c,'gateway'));f.dns=addr(g(c,'dns'));
+          if(f.dns.indexOf('127.')===0)note('loopback',name);
+        }
+        d.ifaces.push(f);
+      }
+      if(type==='wifi_router'){d.ssid='MonWiFi';d.wifiPass='';}
+
+      var fs=files(g(sw,'dateisystem','arbeitsVerzeichnis')||g(sw,'dateisystem','root'),'',{},0);
+      if(server&&active.DNSServer){
+        d.dns.on=true;count.dns++;
+        if(g(active.DNSServer,'recursiveResolutionEnabled')===true)note('recursive',name);
+        fileNamed(fs,'dns/hosts').split('\n').forEach(function(line){
+          var p=line.trim().split(/\s+/);
+          if(p.length<4)return;
+          var dom=p[0].toLowerCase().replace(/\.$/,''),ip=addr(p[3]);
+          if(p[1]!=='A'){note('records',name);return;}
+          if(/^[\w-]+(\.[\w-]+)*$/.test(dom)&&ip&&!has(d.dns.records,dom))d.dns.records[dom]=ip;
+        });
+      }
+      if(server&&active.WebServer){
+        var page=fileNamed(fs,'webserver/index.html'),t=/<title[^>]*>([\s\S]*?)<\/title>/i.exec(page);
+        d.http={on:true,title:clean(t?htmlToText(t[1]):'',80)||name,content:htmlToText(page)||'Bienvenue sur ce serveur !',htmlMode:false};
+        if(/<img\b/i.test(page))note('images',name);
+        count.web++;
+      }
+      if(dhcpOn){
+        if(type==='router')note('dhcprouter',name);
+        else if(type==='server'||type==='wifi_router'){
+          var own=g(dhcp,'ownSettings')===true,lan=d.ifaces[type==='wifi_router'?1:0],box=type==='wifi_router';
+          var start=addr(g(dhcp,'untergrenze')),end=addr(g(dhcp,'obergrenze'));
+          if(start&&end){
+            d.dhcp={on:true,start:start,end:end,mask:lan.mask,
+              gateway:own?addr(g(dhcp,'gatewayip')):(box?lan.ip:lan.gateway),
+              dns:own||box?addr(g(dhcp,'dnsserverip')):lan.dns};
+            count.dhcp++;
+          } else note('dhcprange',name);
+          if(items(g(dhcp,'staticAssignedAddresses')).length)note('dhcpfixed',name);
+        }
+      }
+      if(type==='router'||type==='wifi_router'){
+        d.autoRouteEnabled=type==='router'&&g(sw,'ripEnabled')===true;
+        if(d.autoRouteEnabled)count.rip++;
+        items(g(sw,'weiterleitungstabelle','manuelleTabelle')).forEach(function(e){
+          var v=items(e),dest=str(v[0]).trim(),m=mask(v[1],str(v[1]).trim()==='0.0.0.0'?'0.0.0.0':''),gw=addr(v[2]);
+          if(!vIP(dest)||!m||!gw){note('badaddr',name);return;}
+          var via=d.ifaces.filter(function(x){return x.ip===addr(v[3]);})[0];
+          d.staticRoutes.push({dest:dest,mask:m,gw:gw,iface:(via||d.ifaces[0]).name,type:'static'});
+        });
+        /* La passerelle d'un routeur Filius est sa route par défaut */
+        var out=null;
+        nics.forEach(function(c,j){if(!out&&addr(g(c,'gateway')))out={gw:addr(g(c,'gateway')),iface:(d.ifaces[j]||d.ifaces[0]).name};});
+        if(out&&!d.staticRoutes.some(function(x){return x.dest==='0.0.0.0';}))
+          d.staticRoutes.push({dest:'0.0.0.0',mask:'0.0.0.0',gw:out.gw,iface:out.iface,type:'static'});
+        count.routes+=d.staticRoutes.length;
+        if(g(sw,'staticNAT')&&items(g(sw,'staticNAT')).length)note('portfw',name);
+      }
+      if(host&&g(sw,'ipForwardingEnabled')===true)note('forward',name);
+      if(g(sw,'DHCPKonfiguration')===true&&(type==='pc'||type==='server'))clients.push(id);
+
+      net.devs[id]=d;count[type]++;byNode.push({node:n,id:id});
+      if(byIP&&d.ifaces[0])namedByIP.push(d);
+      placed.push({d:d,x:r.x+r.w/2,y:r.y+r.h/2});
+    });
+
+    /* Liaisons */
+    cables.forEach(function(c){
+      function end(prop){
+        var target=g(c,'kabelpanel',prop);
+        var hit=byNode.filter(function(b){return b.node===target;})[0];
+        return hit?net.devs[hit.id]:null;
+      }
+      var a=end('ziel1'),b=end('ziel2');
+      if(!a||!b||a===b||Object.keys(net.links).some(function(k){var l=net.links[k];return (l.from===a.id&&l.to===b.id)||(l.from===b.id&&l.to===a.id);})){
+        note('badlink',a&&b?a.name+' – '+b.name:'');return;
+      }
+      var link={id:'l'+(net.nid++),from:a.id,to:b.id};
+      if(g(c,'dasKabel','wireless')===true){
+        var box=a.type==='wifi_router'?a:b.type==='wifi_router'?b:null,t=box===a?b:a;
+        if(box&&(t.type==='pc'||t.type==='server')){
+          link.type='wifi';
+          if(t.type==='pc')t.kind='laptop';
+        } else note('wifiswitch',(a.type==='switch'?b:a).name);
+      }
+      net.links[link.id]=link;
+    });
+
+    /* Positions, cadres et textes */
+    var k=spread(placed);
+    placed.forEach(function(p){p.d.x=Math.round(p.x*k-DW/2);p.d.y=Math.round(p.y*k-DH/2);});
+    docs.forEach(function(o){
+      var x=Math.round(num(g(o,'x'))*k),y=Math.round(num(g(o,'y'))*k),text=str(g(o,'text'));
+      if(g(o,'text')===undefined){
+        var bg=hex(g(o,'color'),'#fffbeb'),fid='f'+(net.nid++);
+        net.frames[fid]={id:fid,x:x,y:y,w:Math.max(80,Math.round(num(g(o,'width'),200)*k)),
+          h:Math.max(50,Math.round(num(g(o,'height'),150)*k)),label:' ',bg:bg,border:darker(bg)};
+        return;
+      }
+      var font=g(o,'font'),size=Math.max(11,Math.min(48,Math.round(num(font instanceof Obj?font.args[2]:0,12)*1.15)));
+      /* Un texte Filius est replié dans la largeur de son cadre ; le nôtre est écrit ligne par ligne. */
+      var perLine=Math.max(16,Math.floor(num(g(o,'width'),200)*k/(size*0.58))),lines=[];
+      text.split('\n').forEach(function(raw){
+        var line='';
+        clean(raw,600).split(' ').forEach(function(word){
+          if(line&&(line+' '+word).length>perLine){lines.push(line);line=word;}
+          else line=line?line+' '+word:word;
+        });
+        if(line)lines.push(line);
+      });
+      lines.forEach(function(line,i){
+        var tid='ta'+(net.nid++);
+        net.texts[tid]={id:tid,x:x,y:y+Math.round((i+1)*size*1.25),text:line,size:size,color:hex(g(o,'color'),'#1e293b')};
+      });
+    });
+    var all=[].concat(Object.keys(net.devs).map(function(i){return net.devs[i];}),
+      Object.keys(net.frames).map(function(i){return net.frames[i];}),
+      Object.keys(net.texts).map(function(i){var t=net.texts[i];return {x:t.x,y:t.y-t.size};}));
+    var dx=20-Math.min.apply(null,all.map(function(o){return o.x;}));
+    var dy=20-Math.min.apply(null,all.map(function(o){return o.y;}));
+    [net.devs,net.frames,net.texts].forEach(function(set){
+      Object.keys(set).forEach(function(i){set[i].x+=dx;set[i].y+=dy;});
+    });
+
+    settle(net,clients,note);
+    /* Filius affiche ces machines sous leur adresse : le nom suit celle qu'elles ont reçue */
+    namedByIP.forEach(function(d){
+      var ip=d.ifaces[0].ip,old=d.name;
+      if(!ip||old===ip||old.indexOf(ip+' (')===0)return;
+      delete names[old];d.name=unique(ip);
+      Object.keys(found).forEach(function(key){
+        found[key]=found[key].map(function(w){return w===old?d:w;});
+      });
+    });
+    var ips={};
+    Object.keys(net.devs).forEach(function(i){
+      var d=net.devs[i];
+      (d.ifaces||[]).forEach(function(f){if(f.ip)(ips[f.ip]=ips[f.ip]||[]).push(d.name);});
+    });
+    Object.keys(ips).forEach(function(ip){
+      if(ips[ip].length>1)note('dupip',ip+' ('+ips[ip].join(', ')+')');
+    });
+
+    function nb(n,one,many){return n+' '+(n>1?many:one);}
+    var taken=[nb(Object.keys(net.devs).length,'appareil','appareils')+' : '+[
+        ['pc','ordinateur','ordinateurs'],['server','serveur','serveurs'],['switch','switch','switchs'],
+        ['router','routeur','routeurs'],['wifi_router','box','box']]
+      .filter(function(t){return count[t[0]];}).map(function(t){return nb(count[t[0]],t[1],t[2]);}).join(', '),
+      nb(Object.keys(net.links).length,'liaison','liaisons')];
+    if(count.web||count.dns||count.dhcp)taken.push('Services : '+[
+      count.web?nb(count.web,'serveur web','serveurs web'):'',count.dns?nb(count.dns,'serveur DNS','serveurs DNS'):'',
+      count.dhcp?nb(count.dhcp,'serveur DHCP','serveurs DHCP'):''].filter(Boolean).join(', '));
+    if(count.routes||count.rip)taken.push('Routage : '+[count.routes?nb(count.routes,'route fixe','routes fixes'):'',
+      count.rip?'calcul automatique sur '+nb(count.rip,'routeur','routeurs'):''].filter(Boolean).join(', '));
+    var nf=Object.keys(net.frames).length,nt=Object.keys(net.texts).length;
+    if(nf||nt)taken.push('Schéma : '+nb(nf,'cadre','cadres')+', '+nb(nt,'texte','textes'));
+
+    return {
+      scenario:{version:1,createdAt:new Date().toISOString(),network:net,
+        activity:{title:clean(title,80)||'Projet Filius',level:'',instructions:'',masteryscore:60,displayMode:'full',
+          objectives:[],faults:[],evalOrder:[]}},
+      report:{taken:taken,notes:Object.keys(NOTES).filter(function(key){return found[key];}).map(function(key){
+        return {key:key,warn:NOTES[key][0],text:NOTES[key][1],
+          names:found[key].map(function(w){return typeof w==='string'?w:w.name;})};
+      })}
+    };
+  }
+
+  return {fromXML:fromXML,decode:decode,htmlToText:htmlToText};
+})();
+/* FILIUS-END */
+
+/* ── Fenêtre d'import d'un projet Filius ───────────────────────────────── */
+var FiliusUI=(function(){
+  'use strict';
+  var result=null;
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function ovl(){return document.getElementById('fl-ovl');}
+  function fail(msg){bldNotif('❌ Import Filius impossible : '+msg,'err');}
+  function show(name){
+    var r=result.report,busy=Object.keys(S.devs||{}).length||(EvalModule.getConfig().objectives||[]).length;
+    var warns=r.notes.filter(function(n){return n.warn;}),infos=r.notes.filter(function(n){return !n.warn;});
+    function line(n){
+      var who=n.names.slice(0,6).join(', ')+(n.names.length>6?'… ('+n.names.length+' au total)':'');
+      return '<li'+(n.warn?' class="warn"':'')+' data-note="'+esc(n.key)+'">'+(n.warn?'⚠️ ':'ℹ️ ')+esc(n.text)+
+        (who?' <span class="fl-who">: '+esc(who)+'</span>':'')+'</li>';
+    }
+    document.getElementById('fl-title').textContent='📥 Importer « '+name+' »';
+    document.getElementById('fl-body').innerHTML=
+      '<div class="wz-step">Repris</div><ul class="wz-report">'+
+        r.taken.map(function(t){return '<li>✔️ '+esc(t)+'</li>';}).join('')+infos.map(line).join('')+'</ul>'+
+      '<div class="wz-step">À vérifier</div>'+
+      (warns.length?'<ul class="wz-report">'+warns.map(line).join('')+'</ul>'
+        :'<p class="wz-empty">Rien à signaler.</p>')+
+      '<p class="wz-note">Un fichier Filius ne contient ni objectifs ni pannes : ajoutez-les ensuite dans le bandeau '+
+      'Évaluation.'+(busy?' <b>L\'import remplace le réseau et l\'évaluation en cours.</b>':'')+'</p>';
+    ovl().classList.add('open');
+  }
+  function open(file){
+    ensureCorrige();
+    if(typeof JSZip==='undefined'){fail('la bibliothèque ZIP n\'est pas chargée (connexion à Internet nécessaire)');return;}
+    var name=file.name.replace(/\.fls$/i,'');
+    JSZip.loadAsync(file).then(function(zip){
+      var entry=Object.keys(zip.files).filter(function(p){return /(^|[\\\/])konfiguration\.xml$/.test(p);})[0];
+      if(!entry)throw new Error('ce fichier n\'est pas un projet Filius');
+      return zip.files[entry].async('string');
+    },function(){throw new Error('ce fichier n\'est pas un projet Filius (archive illisible)');}).then(function(xml){
+      result=FiliusImport.fromXML(xml,name);
+      show(name);
+    }).catch(function(ex){fail(ex.message);});
+  }
+  function close(){result=null;ovl().classList.remove('open');}
+  function confirmImport(){
+    if(!result)return;
+    var sc=result.scenario,n=Object.keys(sc.network.devs).length;
+    if(GenModule.applyScenario(sc,'📥 Projet Filius importé : '+n+' appareil'+(n>1?'s':''))){
+      markUnsaved();   // rien n'est enregistré au format du builder : alerte avant fermeture
+      close();
+    }
+  }
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'&&ovl()&&ovl().classList.contains('open')){close();e.stopPropagation();}
+  },true);
+  return {open:open,close:close,confirm:confirmImport};
 })();
 
 

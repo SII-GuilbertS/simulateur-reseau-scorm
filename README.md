@@ -90,6 +90,13 @@ manquante, mauvais routeur suivant, RIP désactivé.
 **Ouvrir, enregistrer** : le builder s'ouvre vierge. « 📂 Ouvrir » (menu ☰) reprend un scénario `.json`,
 « 💾 Enregistrer » le garde ; fermer l'onglet avec un travail non enregistré déclenche une alerte.
 
+**Importer un projet Filius** : « 📂 Ouvrir » accepte aussi un fichier `.fls`. Sont repris les appareils, les
+liaisons, les adresses, les serveurs web (texte des pages), DNS (adresses) et DHCP, les routes, les cadres et les
+textes. Avant de remplacer le réseau, une fenêtre liste ce qui est repris et ce qui reste à vérifier : messagerie,
+pare-feu, redirection de ports, NAT, résolution DNS récursive, modem, WiFi par point d'accès (remplacé par des
+câbles), notamment. Un fichier Filius ne contient ni objectifs ni pannes : ils se créent dans le bandeau
+Évaluation. L'import demande une connexion à Internet (bibliothèque ZIP), comme l'export SCORM.
+
 **Indices et descriptions** (bandeau Évaluation) : chaque objectif a un champ *Indice*, affiché à l'élève sous l'objectif tant
 qu'il n'est pas atteint. Il est pré-rempli selon le type d'objectif, ses paramètres et la panne qu'il répare (« Outil
 Liaison : reliez PC-Bureau à Switch-Salon », ou « ipconfig est bon mais rien ne passe ? Regardez les câbles de
@@ -126,7 +133,7 @@ actuelle pour garder les deux versions.
 ### Tests unitaires
 
 #### `tests/sim-tests.js`
-Suite de **453 tests** couvrant le moteur de simulation réseau, l'évaluation et les scénarios fournis. S'exécute avec Node.js sans navigateur, via un sandbox `vm.createContext()` qui extrait le code JS du `scorm-builder.html`.
+Suite de **471 tests** couvrant le moteur de simulation réseau, l'évaluation et les scénarios fournis. S'exécute avec Node.js sans navigateur, via un sandbox `vm.createContext()` qui extrait le code JS du `scorm-builder.html`.
 
 **Suites couvertes :**
 - Fonctions réseau de base : `ip2n`, `isValidUserIP`, `isValidUserMask`, `sameNet`, `netAddr`, `isRouter`, `lanSeg`, `cablePath`, `devByIP`
@@ -143,7 +150,7 @@ Suite de **453 tests** couvrant le moteur de simulation réseau, l'évaluation e
 
 ```bash
 node tests/sim-tests.js
-# ✅ 453/453 tests passés — SUCCÈS
+# ✅ 471/471 tests passés — SUCCÈS
 ```
 
 #### `tests/e2e/`

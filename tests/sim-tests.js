@@ -163,6 +163,16 @@ try {
   process.exit(1);
 }
 
+// Import d'un projet Filius : bloc du builder, sans interface
+const flMatch = html.match(/\/\* FILIUS-START[\s\S]*?\/\* FILIUS-END \*\//);
+if (!flMatch) { console.error('FATAL: bloc FILIUS non trouvé dans le builder'); process.exit(1); }
+try {
+  vm.runInContext(flMatch[0], sandbox);
+} catch(e) {
+  console.error('FATAL: erreur dans le bloc FILIUS :', e.message);
+  process.exit(1);
+}
+
 // Le template définit "var ACTIVITY_CONFIG = null" (valeur injectée à l'export).
 // On le réinitialise APRÈS runInContext pour que les fonctions d'évaluation aient
 // un objet valide à lire pendant les tests.
@@ -4064,6 +4074,199 @@ AW.themesFor('internet').forEach(function(th) {
       });
     });
   });
+});
+
+/* ─────────────────────────────────────────────────────
+   IMPORT D'UN PROJET FILIUS (bloc FILIUS du builder)
+───────────────────────────────────────────────────── */
+suite('Import d\'un projet Filius');
+
+const FL = sandbox.FiliusImport;
+// Fins de ligne normalisées : Git extrait le fichier en CRLF sous Windows, et des tests remplacent des passages entiers
+const FL_XML = fs.readFileSync(path.join(__dirname, 'fixtures', 'filius-demo.xml'), 'utf-8').replace(/\r\n/g, '\n');
+const flImport = (xml) => FL.fromXML(xml || FL_XML, 'Maison d\'Alice');
+const flDev = (net, name) => Object.values(net.devs).find(function(d) { return d.name === name; });
+const flNote = (r, key) => r.report.notes.find(function(n) { return n.key === key; });
+/* Charge le réseau importé dans le simulateur, comme le builder à l'ouverture. */
+function flLoad() {
+  resetNet();
+  var r = flImport();
+  sandbox.applyNetworkData(JSON.parse(JSON.stringify(r.scenario.network)));
+  sandbox.computeRoutes(true);
+  return r;
+}
+
+test('appareils : genres, noms et modèles', function() {
+  var net = flImport().scenario.network;
+  eq(Object.values(net.devs).map(function(d) { return d.type + ':' + d.name; }).sort().join(' | '),
+    ['pc:PC d’Alice', 'pc:Portable', 'router:Routeur', 'server:Serveur img src=x onerror=alert(1)', 'switch:Switch', 'wifi_router:Box'].sort().join(' | '));
+  eq(flDev(net, 'PC d’Alice').kind, 'desktop');
+  eq(flDev(net, 'Portable').kind, 'laptop');
+});
+
+test('le résultat est un réseau accepté par le moteur, avec une activité vide', function() {
+  var sc = flImport().scenario;
+  eq(sandbox.networkDataProblem(sc.network), '');
+  eq(sc.activity.title, 'Maison d’Alice');
+  eq(sc.activity.objectives.length + sc.activity.faults.length, 0);
+  ok(sc.network.nid > 11);
+});
+
+test('liaisons : câbles, et liaison WiFi entre le portable et la box', function() {
+  var net = flImport().scenario.network;
+  var list = Object.values(net.links).map(function(l) {
+    return [net.devs[l.from].type, net.devs[l.to].type].sort().join('-') + (l.type === 'wifi' ? ' wifi' : '');
+  });
+  eq(list.length, 5);
+  eq(list.filter(function(s) { return / wifi$/.test(s); }).join(), 'pc-wifi_router wifi');
+});
+
+test('adresses : valeurs écrites et valeurs par défaut omises par Filius', function() {
+  var net = flImport().scenario.network;
+  var pc = flDev(net, 'PC d’Alice').ifaces[0];
+  eq([pc.ip, pc.mask, pc.gateway, pc.dns].join(' '), '192.168.1.10 255.255.255.0 192.168.1.1 192.168.1.20');
+  var box = flDev(net, 'Box').ifaces;
+  eq(box.map(function(f) { return f.name + ' ' + f.ip + ' ' + f.mask; }).join(' | '),
+    'WAN 42.0.0.10 255.0.0.0 | WiFi 192.168.2.1 255.255.255.0');
+  eq(flDev(net, 'Routeur').ifaces.map(function(f) { return f.name + ' ' + f.ip; }).join(' | '), 'eth0 192.168.1.1 | eth1 42.0.0.1');
+});
+
+test('positions : les trois écritures de Java, écartées pour que les cartes ne se chevauchent pas', function() {
+  var net = flImport().scenario.network, D = Object.values(net.devs);
+  var pc = flDev(net, 'PC d’Alice'), srv = flDev(net, 'Serveur img src=x onerror=alert(1)'), sw = flDev(net, 'Switch');
+  ok(pc.x < sw.x && pc.y < sw.y, 'PC en haut à gauche du switch (y repris d\'une valeur par défaut)');
+  ok(srv.x < sw.x && srv.y > sw.y, 'serveur en bas à gauche (positions imbriquées)');
+  eq(pc.x, srv.x);
+  D.forEach(function(a, i) {
+    ok(a.x >= 0 && a.y >= 0);
+    D.slice(i + 1).forEach(function(b) {
+      ok(Math.abs(a.x - b.x) >= 126 || Math.abs(a.y - b.y) >= 112, a.name + ' chevauche ' + b.name);
+    });
+  });
+});
+
+test('cadres et textes : couleur, repli des longues lignes', function() {
+  var net = flImport().scenario.network;
+  var f = Object.values(net.frames), t = Object.values(net.texts);
+  eq(f.length, 1);
+  eq(f[0].bg, '#0080ff');
+  ok(f[0].w >= 300 && f[0].h >= 420);
+  eq(t[0].text, 'Réseau d’Alice');
+  ok(t.length >= 4, 'longue ligne repliée : ' + t.length);
+  ok(t.every(function(x, i) { return !i || x.y > t[i - 1].y; }));
+  ok(Object.values(net.frames)[0].y >= 0 && t.every(function(x) { return x.x >= 0; }));
+});
+
+test('serveur DNS et serveur web : enregistrements A, titre et texte de la page', function() {
+  var srv = flDev(flImport().scenario.network, 'Serveur img src=x onerror=alert(1)');
+  ok(srv.dns.on && srv.http.on);
+  eq(JSON.stringify(srv.dns.records), '{"www.alice.fr":"192.168.1.20"}');
+  eq(srv.http.title, 'Chez Alice');
+  eq(srv.http.content, 'Bienvenue\nPage d\'essai écrite en HTML.');
+  eq(srv.http.htmlMode, false);
+});
+
+test('la page web interne d\'un routeur n\'en fait pas un serveur web', function() {
+  notOk(flDev(flImport().scenario.network, 'Routeur').http.on);
+});
+
+test('DHCP : serveur de la box repris, adresse attribuée au portable', function() {
+  var r = flImport(), net = r.scenario.network;
+  var box = flDev(net, 'Box').dhcp;
+  eq([box.on, box.start, box.end, box.gateway, box.dns].join(' '), 'true 192.168.2.100 192.168.2.150 192.168.2.1 192.168.1.20');
+  var f = flDev(net, 'Portable').ifaces[0];
+  eq([f.ip, f.gateway, f.dns, f.dhcpMode].join(' '), '192.168.2.100 192.168.2.1 192.168.1.20 true');
+  eq(flNote(r, 'dhcpok').names.join(), 'Portable');
+});
+
+test('DHCP : une adresse enregistrée dans la plage est gardée ; un poste nommé par son adresse suit la nouvelle', function() {
+  var named = function(ip) {
+    return flImport(FL_XML.replace('<void property="name"><string>Portable</string></void>',
+        '<void property="useIPAsName"><boolean>true</boolean></void>')
+      .replace('<void index="0"><void property="wireless"><boolean>true</boolean></void></void>',
+        '<void index="0"><void property="ip"><string>' + ip + '</string></void></void>'));
+  };
+  var kept = named('192.168.2.120'), moved = named('10.9.9.9');
+  eq(flDev(kept.scenario.network, '192.168.2.120').ifaces[0].ip, '192.168.2.120');
+  eq(flDev(moved.scenario.network, '192.168.2.100').ifaces[0].ip, '192.168.2.100');
+  eq(flNote(moved, 'dhcpok').names.join(), '192.168.2.100');
+});
+
+test('routage : route manuelle, passerelle du routeur en route par défaut, RIP désactivé', function() {
+  var net = flImport().scenario.network;
+  var routes = function(n) {
+    return flDev(net, n).staticRoutes.map(function(r) { return r.dest + ' ' + r.gw + ' ' + r.iface + ' ' + r.type; }).join(' | ');
+  };
+  eq(routes('Routeur'), '192.168.2.0 42.0.0.10 eth1 static');
+  eq(routes('Box'), '0.0.0.0 42.0.0.1 WAN static');
+  eq(flDev(net, 'Routeur').autoRouteEnabled, false);
+});
+
+test('le réseau importé fonctionne : ping, nslookup et navigateur d\'un réseau à l\'autre', function() {
+  flLoad();
+  var D = Object.values(S.devs), by = function(n) { return D.find(function(d) { return d.name === n; }).id; };
+  var pc = by('PC d’Alice'), lap = by('Portable');
+  ok(simPing(pc, '192.168.2.100').ok, simPing(pc, '192.168.2.100').reason);
+  ok(simPing(lap, '192.168.1.10').ok, simPing(lap, '192.168.1.10').reason);
+  eq(simDNS(lap, 'www.alice.fr').ip, '192.168.1.20');
+  ok(simHTTP(lap, 'www.alice.fr').ok, simHTTP(lap, 'www.alice.fr').reason);
+});
+
+test('rapport : ce qui est repris et ce qui ne l\'est pas', function() {
+  var r = flImport();
+  ok(/6 appareils/.test(r.report.taken[0]) && /5 liaisons/.test(r.report.taken[1]));
+  eq(r.report.notes.map(function(n) { return n.key; }).join(), 'mail,nat,records,images,dhcpok');
+  ok(flNote(r, 'mail').warn);
+  notOk(flNote(r, 'dhcpok').warn);
+});
+
+test('fichier hostile : ni balise dans les noms ni script dans les pages', function() {
+  var json = JSON.stringify(flImport().scenario);
+  notOk(/<(img|script)/i.test(json));
+});
+
+test('l\'import ne touche pas au réseau en cours', function() {
+  resetNet();
+  var id = mkDev('pc', 10, 10);
+  var devs = S.devs, nid = S.nid;
+  flImport();
+  ok(S.devs === devs && S.devs[id] && S.nid === nid);
+  eq(Object.keys(S.devs).length, 1);
+});
+
+test('signalements : adresses en double, switch sans fil, poste routeur, pare-feu', function() {
+  var xml = FL_XML
+    .replace('<string>192.168.1.20</string></void>\n       </void>\n      </void>\n      <void property="systemSoftware">',
+             '<string>192.168.1.10</string></void>\n       </void>\n      </void>\n      <void property="systemSoftware">\n       <void property="ipForwardingEnabled"><boolean>true</boolean></void>')
+    .replace('<void property="ziel1"><object idref="Item1"/></void>', '<void property="ziel1"><object idref="Item1"/></void>')
+    .replace('<void property="kabelpanel"><void property="ziel1"><object idref="Item2"/></void>',
+             '<void property="dasKabel"><object class="filius.hardware.Kabel"><void property="wireless"><boolean>true</boolean></void></object></void>\n    <void property="kabelpanel"><void property="ziel1"><object idref="Item2"/></void>');
+  var r = flImport(xml);
+  ok(flNote(r, 'dupip') && /192\.168\.1\.10/.test(flNote(r, 'dupip').names[0]), 'adresse en double');
+  ok(flNote(r, 'forward'), 'ordinateur routeur');
+  ok(flNote(r, 'wifiswitch'), 'sans fil vers un switch');
+  eq(Object.values(r.scenario.network.links).filter(function(l) { return l.type === 'wifi'; }).length, 1);
+});
+
+test('DHCP sans serveur : l\'adresse du fichier est gardée et signalée', function() {
+  var xml = FL_XML.replace('<void property="untergrenze"><string>192.168.2.100</string></void>', '');
+  var r = flImport(xml);
+  var f = flDev(r.scenario.network, 'Portable').ifaces[0];
+  eq(f.ip, '192.168.0.10');
+  notOk(f.dhcpMode);
+  ok(flNote(r, 'dhcprange') && flNote(r, 'dhcpko'));
+});
+
+test('fichiers refusés : XML abîmé, autre XML, projet sans appareil', function() {
+  var refused = function(xml, re) {
+    var msg = '';
+    try { FL.fromXML(xml, 'x'); } catch(e) { msg = e.message; }
+    ok(re.test(msg), JSON.stringify(msg));
+  };
+  refused(FL_XML.slice(0, 3000), /XML/);
+  refused('<?xml version="1.0"?><autre/>', /Filius/);
+  refused('<java><string>Filius version: 2</string></java>', /aucun appareil/);
+  refused(new Array(500).join('<a>') + new Array(500).join('</a>'), /imbriqué/);
 });
 
 /* ─────────────────────────────────────────────────────

@@ -72,6 +72,8 @@
 
 ## 🌐 Pédagogie réseau (nouvelles fonctionnalités simulées)
 
+- [ ] **Import Filius : combler les écarts du moteur** (constatés en novembre 2026 sur les exemples de Filius, à faire selon les activités réellement utilisées) — adresse `127.0.0.1` (serveur DNS sur la machine même) ; ordinateur qui relaie les paquets comme un routeur ; DNS hiérarchique (récursion, enregistrements NS) ; mêmes adresses privées dans deux réseaux séparés par une box (`devByIP` suppose des adresses uniques) ; point d'accès WiFi autre qu'une box. Messagerie, pare-feu, redirection de ports et modem : non prévus. En option : proposer des objectifs (pings, noms, sites) à partir du réseau importé.
+
 - [ ] **Table ARP** — table ARP de chaque appareil construite au fil des pings (requête / réponse ARP), dans un onglet `arp` du panneau bas (ou une application du bureau de l'appareil : voir « Mode unique »).
 
 - [ ] **Capture de trames (Wireshark simplifié)** — panneau `📡 Trames` listant les échanges ARP / ICMP / DNS / HTTP / DHCP au fil des commandes.

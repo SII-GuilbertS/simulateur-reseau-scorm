@@ -1,0 +1,314 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Projet d'essai au format de java.beans.XMLEncoder (écrit à la main pour les tests, pas issu de Filius).
+     Il réunit les trois écritures des positions rencontrées selon les versions de Java, les valeurs
+     par défaut omises et les valeurs réutilisées par référence. -->
+<java version="17" class="java.beans.XMLDecoder">
+ <string>Filius version: 2.9.4 (test)</string>
+ <object class="java.util.LinkedList">
+
+  <!-- 0. Switch : position en arguments du constructeur -->
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKnotenItem" id="Item0">
+    <void property="imageLabel">
+     <object class="filius.gui.netzwerksicht.JSidebarButton">
+      <void property="bounds">
+       <object class="java.awt.Rectangle"><int>200</int><int>200</int><int>80</int><int>80</int></object>
+      </void>
+      <void property="text"><string>Switch</string></void>
+      <void method="addMouseListener"><object class="javax.swing.ToolTipManager" id="Tips" method="sharedInstance"/></void>
+      <void id="Boolean0" method="isEnabled"/>
+      <void id="Integer0" property="iconTextGap"/>
+     </object>
+    </void>
+    <void property="knoten"><object class="filius.hardware.knoten.Switch"/></void>
+   </object>
+  </void>
+
+  <!-- 1. Ordinateur : position écrite champ par champ, y repris d'une valeur par défaut (4) ; masque omis -->
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKnotenItem" id="Item1">
+    <void property="imageLabel">
+     <object class="filius.gui.netzwerksicht.JSidebarButton">
+      <void property="bounds">
+       <object class="java.awt.Rectangle" id="Rect1">
+        <void class="java.awt.Rectangle" method="getField"><string>x</string>
+         <void method="set"><object idref="Rect1"/><int>60</int></void></void>
+        <void class="java.awt.Rectangle" method="getField"><string>y</string>
+         <void method="set"><object idref="Rect1"/><object idref="Integer0"/></void></void>
+        <void class="java.awt.Rectangle" method="getField"><string>width</string>
+         <void method="set"><object idref="Rect1"/><int>80</int></void></void>
+        <void class="java.awt.Rectangle" method="getField"><string>height</string>
+         <void method="set"><object idref="Rect1"/><int>80</int></void></void>
+       </object>
+      </void>
+     </object>
+    </void>
+    <void property="knoten">
+     <object class="filius.hardware.knoten.Rechner">
+      <void property="name"><string>PC d'Alice</string></void>
+      <void property="netzwerkInterfaces">
+       <void index="0">
+        <void property="dns"><string>192.168.1.20</string></void>
+        <void property="gateway"><string>192.168.1.1</string></void>
+        <void property="ip"><string>192.168.1.10</string></void>
+       </void>
+      </void>
+     </object>
+    </void>
+   </object>
+  </void>
+
+  <!-- 2. Serveur web et DNS : anciennes instructions imbriquées dans des références -->
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKnotenItem" id="Item2">
+    <void property="imageLabel">
+     <object class="filius.gui.netzwerksicht.JSidebarButton">
+      <void property="bounds">
+       <object class="java.awt.Rectangle" id="Rect2">
+        <void class="java.awt.Rectangle" method="getField"><string>x</string>
+         <void method="set"><object idref="Rect2">
+          <void class="java.awt.Rectangle" method="getField"><string>y</string>
+           <void method="set"><object idref="Rect2">
+            <void class="java.awt.Rectangle" method="getField"><string>width</string>
+             <void method="set"><object idref="Rect2"/><int>80</int></void></void>
+           </object><int>340</int></void></void>
+         </object><int>60</int></void></void>
+       </object>
+      </void>
+     </object>
+    </void>
+    <void property="knoten">
+     <object class="filius.hardware.knoten.Rechner">
+      <void property="name"><string>Serveur &lt;img src=x onerror=alert(1)&gt;</string></void>
+      <void property="netzwerkInterfaces">
+       <void index="0">
+        <void property="dns"><string>192.168.1.20</string></void>
+        <void property="gateway"><string>192.168.1.1</string></void>
+        <void property="ip"><string>192.168.1.20</string></void>
+       </void>
+      </void>
+      <void property="systemSoftware">
+       <void property="dateisystem">
+        <void property="arbeitsVerzeichnis">
+         <void method="add">
+          <object class="javax.swing.tree.DefaultMutableTreeNode">
+           <void property="userObject"><string>dns</string></void>
+           <void method="add">
+            <object class="javax.swing.tree.DefaultMutableTreeNode">
+             <void property="userObject">
+              <object class="filius.software.system.Datei">
+               <void property="dateiInhalt"><string>www.alice.fr. A 3600 192.168.1.20
+alice.fr MX 3600 mail.alice.fr
+</string></void>
+               <void property="name"><string>hosts</string></void>
+              </object>
+             </void>
+            </object>
+           </void>
+          </object>
+         </void>
+         <void method="add">
+          <object class="javax.swing.tree.DefaultMutableTreeNode">
+           <void property="userObject"><string>webserver</string></void>
+           <void method="add">
+            <object class="javax.swing.tree.DefaultMutableTreeNode">
+             <void property="userObject">
+              <object class="filius.software.system.Datei">
+               <void property="dateiInhalt"><string>&lt;html&gt;&lt;head&gt;&lt;title&gt;Chez Alice&lt;/title&gt;&lt;/head&gt;
+&lt;body&gt;&lt;h2&gt;Bienvenue&lt;/h2&gt;&lt;p&gt;Page d&amp;apos;essai &amp;eacute;crite   en HTML.&lt;/p&gt;
+&lt;img src="photo.png" onerror="alert(1)"&gt;&lt;script&gt;alert(2)&lt;/script&gt;&lt;/body&gt;&lt;/html&gt;</string></void>
+               <void property="name"><string>index.html</string></void>
+              </object>
+             </void>
+            </object>
+           </void>
+          </object>
+         </void>
+        </void>
+       </void>
+       <void property="installierteAnwendungen">
+        <void method="put">
+         <string>filius.software.dns.DNSServer</string>
+         <object class="filius.software.dns.DNSServer">
+          <void property="aktiv"><object idref="Boolean0"/></void>
+          <void id="Integer1" property="port"/>
+         </object>
+        </void>
+        <void method="put">
+         <string>filius.software.www.WebServer</string>
+         <object class="filius.software.www.WebServer">
+          <void property="aktiv"><boolean>true</boolean></void>
+         </object>
+        </void>
+        <void method="put">
+         <string>filius.software.email.EmailAnwendung</string>
+         <object class="filius.software.email.EmailAnwendung"/>
+        </void>
+       </void>
+      </void>
+     </object>
+    </void>
+   </object>
+  </void>
+
+  <!-- 3. Portable en DHCP, relié sans fil à la box -->
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKnotenItem" id="Item3">
+    <void property="imageLabel">
+     <object class="filius.gui.netzwerksicht.JSidebarButton">
+      <void property="bounds">
+       <object class="java.awt.Rectangle"><int>620</int><int>340</int><int>80</int><int>80</int></object>
+      </void>
+     </object>
+    </void>
+    <void property="knoten">
+     <object class="filius.hardware.knoten.Notebook">
+      <void property="name"><string>Portable</string></void>
+      <void property="netzwerkInterfaces"><void index="0"><void property="wireless"><boolean>true</boolean></void></void></void>
+      <void property="systemSoftware">
+       <void property="DHCPKonfiguration"><boolean>true</boolean></void>
+      </void>
+     </object>
+    </void>
+   </object>
+  </void>
+
+  <!-- 4. Box : WAN par défaut (42.0.0.10/8), serveur DHCP sur son réseau local -->
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKnotenItem" id="Item4">
+    <void property="imageLabel">
+     <object class="filius.gui.netzwerksicht.JSidebarButton">
+      <void property="bounds">
+       <object class="java.awt.Rectangle"><int>490</int><int>200</int><int>80</int><int>80</int></object>
+      </void>
+     </object>
+    </void>
+    <void property="knoten">
+     <object class="filius.hardware.knoten.Gateway">
+      <void property="name"><string>Box</string></void>
+      <void property="netzwerkInterfaces">
+       <void index="0"><void property="gateway"><string>42.0.0.1</string></void></void>
+       <void index="1"><void property="ip"><string>192.168.2.1</string></void></void>
+      </void>
+      <void property="systemSoftware">
+       <void property="DHCPServer">
+        <void property="aktiv"><boolean>true</boolean></void>
+        <void property="dnsserverip"><string>192.168.1.20</string></void>
+        <void property="untergrenze"><string>192.168.2.100</string></void>
+        <void property="obergrenze"><string>192.168.2.150</string></void>
+       </void>
+      </void>
+     </object>
+    </void>
+   </object>
+  </void>
+
+  <!-- 5. Routeur : une route manuelle vers le réseau de la box -->
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKnotenItem" id="Item5">
+    <void property="imageLabel">
+     <object class="filius.gui.netzwerksicht.JSidebarButton">
+      <void property="bounds">
+       <object class="java.awt.Rectangle"><int>340</int><int>200</int><int>80</int><int>80</int></object>
+      </void>
+      <void property="text"><string>Routeur</string></void>
+     </object>
+    </void>
+    <void property="knoten">
+     <object class="filius.hardware.knoten.Vermittlungsrechner">
+      <void property="netzwerkInterfaces">
+       <void index="0"><void property="ip"><string>192.168.1.1</string></void></void>
+       <void method="add">
+        <object class="filius.hardware.NetzwerkInterface">
+         <void property="ip"><string>42.0.0.1</string></void>
+         <void property="subnetzMaske"><string>255.0.0.0</string></void>
+        </object>
+       </void>
+      </void>
+      <void property="systemSoftware">
+       <void property="weiterleitungstabelle">
+        <void property="manuelleTabelle">
+         <void method="add">
+          <array class="java.lang.String" length="4">
+           <void index="0"><string>192.168.2.0</string></void>
+           <void index="1"><string>255.255.255.0</string></void>
+           <void index="2"><string>42.0.0.10</string></void>
+           <void index="3"><string>42.0.0.1</string></void>
+          </array>
+         </void>
+        </void>
+       </void>
+       <void property="installierteAnwendungen">
+        <void method="put">
+         <string>filius.software.www.WebServer</string>
+         <object class="filius.software.www.WebServer"><void property="aktiv"><boolean>true</boolean></void></object>
+        </void>
+       </void>
+      </void>
+     </object>
+    </void>
+   </object>
+  </void>
+ </object>
+
+ <!-- Câbles -->
+ <object class="java.util.LinkedList">
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKabelItem">
+    <void property="kabelpanel"><void property="ziel1"><object idref="Item1"/></void><void property="ziel2"><object idref="Item0"/></void></void>
+   </object>
+  </void>
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKabelItem">
+    <void property="kabelpanel"><void property="ziel1"><object idref="Item2"/></void><void property="ziel2"><object idref="Item0"/></void></void>
+   </object>
+  </void>
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKabelItem">
+    <void property="kabelpanel"><void property="ziel1"><object idref="Item0"/></void><void property="ziel2"><object idref="Item5"/></void></void>
+   </object>
+  </void>
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKabelItem">
+    <void property="kabelpanel"><void property="ziel1"><object idref="Item5"/></void><void property="ziel2"><object idref="Item4"/></void></void>
+   </object>
+  </void>
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIKabelItem">
+    <void property="dasKabel"><object class="filius.hardware.Kabel"><void property="wireless"><boolean>true</boolean></void></object></void>
+    <void property="kabelpanel"><void property="ziel1"><object idref="Item3"/></void><void property="ziel2"><object idref="Item4"/></void></void>
+   </object>
+  </void>
+ </object>
+
+ <!-- Cadre et texte du schéma -->
+ <object class="java.util.ArrayList">
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIDocuItem">
+    <void property="color">
+     <object class="java.awt.Color">
+      <object class="javax.swing.SwingConstants" field="CENTER"/>
+      <int>128</int><int>255</int><int>255</int>
+     </object>
+    </void>
+    <void property="height"><int>420</int></void>
+    <void property="type"><int>1</int></void>
+    <void property="width"><int>300</int></void>
+    <void property="x"><int>40</int></void>
+    <void property="y"><int>-4</int></void>
+   </object>
+  </void>
+  <void method="add">
+   <object class="filius.gui.netzwerksicht.GUIDocuItem">
+    <void property="font"><object class="java.awt.Font"><string>Dialog</string><int>0</int><int>12</int></object></void>
+    <void property="height"><int>40</int></void>
+    <void property="text"><string>Réseau d'Alice
+Le serveur répond au nom www.alice.fr et héberge la page d'accueil du réseau de la maison.</string></void>
+    <void property="type"><int>2</int></void>
+    <void property="width"><int>200</int></void>
+    <void property="x"><int>60</int></void>
+    <void property="y"><int>440</int></void>
+   </object>
+  </void>
+ </object>
+</java>
