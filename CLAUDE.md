@@ -142,7 +142,8 @@ dans chaque partie.
 « 📂 Ouvrir » accepte aussi un `.fls`. Deux blocs maintenus à la main dans le JS du builder, après `WizardUI` :
 **FILIUS** (`FILIUS-START` … `FILIUS-END`, `FiliusImport.fromXML(xml, titre)`, sans interface, extrait par
 `tests/sim-tests.js`) puis `FiliusUI` (lecture de l'archive par JSZip, fenêtre `#fl-ovl` : « Repris » et « À
-vérifier », rien n'est remplacé avant « Importer » ; ensuite `markUnsaved()`).
+vérifier », rien n'est remplacé avant « Importer » ; ensuite `markUnsaved()` et `projectReplaced()`, pour que la plateforme
+n'écrase pas l'exercice ouvert).
 
 Un `.fls` est un ZIP contenant `projekt/konfiguration.xml`, écrit par `java.beans.XMLEncoder` : une chaîne de
 version puis les listes `GUIKnotenItem` (appareils), `GUIKabelItem` (liaisons) et `GUIDocuItem` (cadres et textes).
@@ -203,7 +204,7 @@ change, mettre à jour le hook en plus de cette documentation.
 
 **À lancer après chaque modification du moteur.**
 
-## Tests navigateur : `npm --prefix tests/e2e test` → 81 tests
+## Tests navigateur : `npm --prefix tests/e2e test` → 102 tests (83 du builder, 19 de la plateforme)
 
 Suite Playwright dans `tests/e2e/` (`npm --prefix tests/e2e ci` la première fois), avec le Chrome du
 poste. Elle couvre ce que `sim-tests.js` n'exécute pas : import et export depuis l'interface du builder,
@@ -236,6 +237,11 @@ Un double-clic sur un appareil ouvre son bureau : une fenêtre flottante avec le
 (`deskApps`) : Invite de commandes, Navigateur et Paramètres réseau sur les postes et serveurs, WiFi sur un poste
 relié à une box, Serveur web, Serveur DNS et Serveur DHCP sur un serveur, Administration (WiFi et DHCP) et
 Routage sur la box, Routage sur un routeur.
+
+**Placement** : une fenêtre de bureau reste toujours sous le bandeau du haut (`deskTop`) — le bandeau passe devant
+elle, sa croix deviendrait inaccessible. `deskFit` la ramène entière dans l'écran (et la raccourcit s'il le faut) à
+l'ouverture, au retour depuis le dock et quand l'écran change de taille ; le glisser (`deskDrag`) applique la même
+limite en haut et à droite.
 
 **Où il s'ouvre** : partout, par double-clic (`deskDblCheck` dans `devMD` : deux appuis à moins de 450 ms sur le
 même appareil ; un appui qui bouge de moins de 3 px ne déplace rien, et un glisser terminé ne compte pas comme
@@ -359,6 +365,24 @@ WIZARD rejoue `computeRoutes(true)` après l'injection et signale la panne sans 
 suivant, adresse ou `{appareil}`). Le builder les connaît (`FAULT_TYPES`, `repairSpec` : réparation mesurée par `route_exists`
 sur la route du corrigé ; `FAULT_REPAIR_CHECKS`, `FAULT_FIXES`), l'assistant aussi (`REPAIR`, `FAULT_LABEL`, `NO_EFFECT`).
 
+## Branchement sur la plateforme des profs (`plateforme-profs`)
+
+L'outil reste **autonome** (HTML/SCORM hors ligne) ; la plateforme ne reçoit que sa sortie de build, selon le contrat de `plateforme-profs/CLAUDE.md` (« Contrat de déploiement »). **Ne jamais modifier `dist/`** : il est généré.
+
+- `plateforme.json` (racine) : `id: reseau`, `entree: dist/reseau.html`, `lecteur: dist/eleve.html`, `type_projet: atelier-reseau`, `exports: iframe, html, scorm`. `package.json` : `test` (moteur + barre + branchement), `build:plateforme`, `deploy:plateforme`.
+- `tools/build_plateforme.py` : `dist/reseau.html` = `scorm-builder.html` + `<script src="/sginfo-adapter.js">` en tête + `src/barre.js` puis `src/plateforme.js` (+ `SIM_PLATEFORME.versionOutil` lu dans `plateforme.json`) ; `dist/eleve.html` = `STUDENT_TEMPLATE` décodé + `src/lecteur.js` (ni barre ni adaptateur). Un moteur modifié : `python3 tools/build.py --rebuild` d'abord (il fait `scorm-builder.html`), puis ce build.
+- **Hors plateforme, rien ne change** : `scorm-builder.html` ne contient aucun mot de la plateforme (un test le vérifie). Il n'a que des points d'accroche, sans effet si personne ne les pose : `GenModule.scenarioObject()` (le scénario, partagé avec « 💾 Enregistrer »), `window.SIM_EXPORT_HOOK(type)` (fin d'un export HTML/SCORM réussi), `SIM_REPLACE_HOOK` (travail remplacé), `SIM_CONFIRM_REPLACE(continuer)` (question avant que l'assistant ou « Variante » remplace le travail, à la place du `confirm`), `SIM_UNSAVED_HOOK()` (faut-il alerter à la fermeture ?) et `SIM_ACCUEIL` (premier message du journal).
+- **Barre commune** (`src/barre.js`, référence : `plateforme-profs/BARRE.md`, toute évolution s'y écrit d'abord ; il n'y a pas de barre fournie par la plateforme). Ce fichier ne connaît aucun outil (un test le vérifie) : tout passe par un objet « outil » documenté en tête de fichier ; BlockLab doit pouvoir le reprendre tel quel. `creerControleur(sgi, outil, ui)` : logique sans page (états, écritures en série, jamais deux créations pour un double clic, conflit demandé, renommage qui n'envoie que le nom en repartant de la version enregistrée — si elle a changé ailleurs, `reference = null` : l'écran compte comme non enregistré et « Enregistrer » demande —, reprise de l'empreinte de référence 0,9 s après une ouverture ou dès le premier geste du prof (`agit`, appelé par `monter` en phase de capture), duplication, remplacement avec compteur de génération, reconnexion, « quitter » à trois boutons, partage, dates lues par `liste`, `exportFait` qui n'envoie `modifie` que si rien n'attend). `monter(sgi, outil, {notifier})` : la barre `header.sgb` (ids `sgb-*`, CSS préfixé), menu ⋯, fenêtres `dialog.sgb-dlg`, clavier (tant que le focus est dans la barre ou une de ses fenêtres, la page ne reçoit aucune touche). « ← Mes travaux » : `mes-travaux.php` à côté de `urlConnexion()` (SGINFO ne donne pas cette adresse). Les changements du travail sont repérés par les événements de la page et une relecture chaque seconde de `empreinte()`.
+- **`src/barre.js` est identique à celui de BlockLab** (`bloc-lab/src/barre.js`) : toute modification se fait dans les deux dépôts. **JSZip 3.10.1 est embarqué** dans `scorm-builder.html` (plus de CDN : l'export SCORM marche hors ligne ; un test vérifie qu'aucun script n'est chargé depuis internet).
+- `src/plateforme.js` : `outilReseau(w, doc, version)` (Atelier Réseau vu par la barre : nom = `#ev-title`, empreinte = `workFingerprint()` sans le titre, menu « Propre à Atelier Réseau ») et `demarrer` / `brancher` : monte la barre, cache ☰, le titre et le champ « Titre de l'activité » (`body.avec-barre`), ajoute « Aperçu élève », pose les accroches. `.hdr` reste la ligne de travail (`deskTop()` s'appuie sur son bas). Si la barre ne peut pas se monter, rien n'est posé : le builder autonome reste, avec un message. `brancher()` ne fait rien si `window.SGINFO` n'existe pas.
+- **Projet remplacé** : `projectReplaced()` (builder, appelé par « Nouveau », « Ouvrir » un fichier, l'assistant et « Variante ») appelle `window.SIM_REPLACE_HOOK` ; `projetRemplace` détache alors l'exercice enregistré et retire `?exercice=` de l'adresse, et une réponse d'enregistrement ou d'ouverture arrivée après est ignorée. Tout nouveau moyen de remplacer le travail doit l'appeler (pas `applyScenario`, qui sert aussi à ouvrir depuis la plateforme).
+- **Écarts connus avec BARRE.md** (à trancher là-bas) : sans `modifie`, la plateforme attribue la copie exportée à la version enregistrée courante, elle paraît donc à jour jusqu'au prochain enregistrement ; « Mes travaux » n'a pas encore « Dupliquer » alors que la liste interne a disparu ; les trois boutons de « quitter » s'appliquent aussi à l'assistant et à « Variante » ; « Enregistrer » sans changement répond « Déjà enregistré » sans rien envoyer.
+- `src/lecteur.js` : page élève. Lecture **synchrone** de `exercices/<id>.json` (petit fichier, même site) pour poser `STARTER_NETWORK`, `ACTIVITY_CONFIG` et `SESSION_KEY` avant l'événement `load` du gabarit ; la clé de session contient une empreinte du seul réseau de départ (`departEleve` : appareils hors « à ajouter », liaisons, cadres, textes, pannes sans leurs points ni libellés ; ni date, ni activité, ni routes RIP). Changer sa formule fait repartir de zéro tous les élèves en cours. Aucun appel à la plateforme, aucune écriture serveur, aucune donnée élève.
+- Le projet enregistré : `{outil: 'reseau', version_schema: 1, titre (= activity.title), outil_version, donnees (= scénario .json tel quel)}`. Si le format du scénario change de façon incompatible, monter `version_schema` (et `VERSION_SCHEMA` de `src/plateforme.js`, vérifié par un test).
+- Tests : `node tests/barre-tests.js` (38 tests : la barre seule, plateforme et outil simulés) et `node tests/plateforme-tests.js` (24 tests : branchement, lecteur, build, contrat `plateforme.json`) — **séparés** de `tests/sim-tests.js` pour que le hook pre-commit garde son « 471/471 ». Navigateur : `tests/e2e/plateforme.spec.js` (19 tests, faux adaptateur et fausse plateforme locale ; il lance le build). `npm test` = moteur + barre + plateforme. L'accessibilité est vérifiée au clavier et par les rôles, pas avec un lecteur d'écran réel : ne pas annoncer de conformité RGAA.
+- Déploiement réel : `npm run deploy:plateforme` depuis le dépôt principal (la commande vise `../plateforme-profs`), seulement quand Sylvain le demande et que ses identifiants SFTP sont dans le `.env` de la plateforme (ne jamais le lire). `--simulation` ne se connecte pas. Un correctif d'outil = monter `version` (plateforme.json **et** package.json) et renseigner `nouveautes`.
+- Non fait / à valider : essai en ligne avec le vrai adaptateur et le vrai lecteur (iframe dans Élea), export SCORM depuis l'iframe de l'éditeur, nom de domaine du lecteur.
+
 ## Pour reprendre le travail
 
 - **Le builder s'ouvre vierge** : on reprend un travail par « 📂 Ouvrir » (scénario `.json`). Les exports SCORM,
@@ -377,7 +401,7 @@ sur la route du corrigé ; `FAULT_REPAIR_CHECKS`, `FAULT_FIXES`), l'assistant au
   libellés corrigés). Pour les relire : `pymupdf` est installé (`import fitz`), convertir chaque page en PNG
   (`page.get_pixmap(dpi=105).save(...)`) puis lire les images ; la police des PDF ne rend ni les émojis ni
   ↶ ↷ (carrés noirs) : écrire le nom du bouton en toutes lettres dans `tools/gen_docs.py`.
-- **Résultat de la dernière session** : version 2.0 (tag `v2.0`), 412 tests unitaires et 56 tests navigateur. Version 2.1 (tag `v2.1`) : 453 et 77, documentation, README et site refaits. Après la refonte de l'interface : 412 et 73 ; après l'assistant (difficulté 1-3, postes à ajouter) : 422 et 74 ; après le routage (étape 3) : 428 et 76 ; après le type Réseau Internet (étape 4) : 453 et 77. Après l'import Filius : 471 et 81.
+- **Résultat de la dernière session** : version 2.0 (tag `v2.0`), 412 tests unitaires et 56 tests navigateur. Version 2.1 (tag `v2.1`) : 453 et 77, documentation, README et site refaits. Après la refonte de l'interface : 412 et 73 ; après l'assistant (difficulté 1-3, postes à ajouter) : 422 et 74 ; après le routage (étape 3) : 428 et 76 ; après le type Réseau Internet (étape 4) : 453 et 77. Après l'import Filius : 471 et 81, puis 102 avec le branchement plateforme (version 2.4.0).
   Point connu : `reseau-lycee` affiche « P7 sans points » dans l'onglet Contrôle (panne sans objectif de réparation).
 
 ## Scénarios
@@ -473,4 +497,8 @@ Code sous PolyForm Noncommercial 1.0.0 (`LICENSE`), contenus sous CC BY-NC-SA 4.
 | `tools/push.sh` | Raccourci : ajoute une liste de fichiers, commite et pousse |
 | `tests/sim-tests.js` | Suite de 471 tests Node.js |
 | `tests/e2e/` | Suite Playwright : builder et exports dans Chrome |
+| `src/barre.js` | Barre commune des outils de la plateforme (indépendante du simulateur) — voir « Branchement sur la plateforme » |
+| `src/plateforme.js`, `src/lecteur.js` | Branchement plateforme : Atelier Réseau vu par la barre (éditeur) et page élève du lecteur |
+| `tools/build_plateforme.py`, `plateforme.json`, `package.json` | Produisent `dist/reseau.html` et `dist/eleve.html`, contrat de déploiement, commandes npm |
+| `tests/barre-tests.js`, `tests/plateforme-tests.js` | 38 et 24 tests Node de la barre et du branchement (hors des 471 de `sim-tests.js`) |
 | `tools/gen_docs.py` | Génère `docs/doc-prof.pdf` et `docs/doc-eleve.pdf` via reportlab. Appelé par `python3 tools/build.py --docs` |

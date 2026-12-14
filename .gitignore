@@ -7,3 +7,6 @@ site/doc-*.pdf
 # Tests navigateur (Playwright)
 tests/e2e/node_modules/
 tests/e2e/test-results/
+
+# Pages produites pour la plateforme par tools/build_plateforme.py
+dist/

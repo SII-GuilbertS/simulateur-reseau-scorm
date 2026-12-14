@@ -1029,7 +1029,7 @@ function deskInit(){
     '.desk-cfg .dcn{font-size:.74em;color:#718096;margin:2px 0}';
   document.head.appendChild(st);
   var dock=document.createElement('div');dock.className='desk-dock';dock.id='desk-dock';document.body.appendChild(dock);
-  window.addEventListener('resize',deskDock);
+  window.addEventListener('resize',deskFitAll);
 }
 // Double-clic détecté sur deux mousedown successifs : le schéma est redessiné à chaque clic,
 // donc l'événement dblclick natif n'atteint pas l'appareil.
@@ -1055,9 +1055,8 @@ function deskOpen(id,app){
     document.body.appendChild(el);
     var cw=document.querySelector('.cw'),r=cw?cw.getBoundingClientRect():{left:0,top:0,width:window.innerWidth,height:window.innerHeight};
     var n=Object.keys(DESK.wins).length;
-    var W=el.offsetWidth,H=el.offsetHeight;
-    el.style.left=Math.max(8,Math.min(window.innerWidth-W-8,r.left+40+n*32))+'px';
-    el.style.top=Math.max(8,Math.min(window.innerHeight-H-8,r.top+30+n*28))+'px';
+    el.style.left=(r.left+40+n*32)+'px';
+    el.style.top=(r.top+30+n*28)+'px';
     w=DESK.wins[id]={el:el,app:null};
     el.addEventListener('mousedown',function(){deskFocus(id);});
     el.querySelector('.dw-home').onclick=function(){w.app=null;deskRender(id);};
@@ -1072,7 +1071,7 @@ function deskOpen(id,app){
   }
   if(app&&deskApps(d).indexOf(app)!==-1)w.app=app;
   w.el.style.display='';
-  deskRender(id);deskFocus(id);deskDock();
+  deskRender(id);deskFit(w.el);deskFocus(id);deskDock();
 }
 function deskClose(id){
   var w=DESK.wins[id];if(!w)return;
@@ -1083,14 +1082,31 @@ function deskFocus(id){
   Object.keys(DESK.wins).forEach(function(k){DESK.wins[k].el.classList.toggle('focus',k===id);});
   if(DESK.wins[id])DESK.wins[id].el.style.zIndex=++DESK.z;
 }
+/* Le bandeau du haut passe devant les bureaux (son menu doit rester au-dessus) : une fenêtre glissée
+   dessous perdrait sa barre de titre, donc sa croix. */
+function deskTop(){
+  var h=document.querySelector('.hdr');
+  return h?Math.max(0,Math.ceil(h.getBoundingClientRect().bottom)):0;
+}
+function deskClamp(v,min,max){return Math.max(min,Math.min(max,v));}
+// Ramène une fenêtre entière dans l'écran, sous le bandeau, en la raccourcissant s'il le faut.
+function deskFit(el){
+  if(el.style.display==='none')return;
+  var top=deskTop(),room=Math.max(80,window.innerHeight-top-8);
+  el.style.maxHeight=room+'px';
+  el.style.minHeight=Math.min(200,room)+'px';
+  el.style.left=deskClamp(el.offsetLeft,0,window.innerWidth-el.offsetWidth-8)+'px';
+  el.style.top=deskClamp(el.offsetTop,top,window.innerHeight-el.offsetHeight-4)+'px';
+}
+function deskFitAll(){Object.keys(DESK.wins).forEach(function(k){deskFit(DESK.wins[k].el);});deskDock();}
 function deskDrag(el,h){
   h.addEventListener('pointerdown',function(e){
     if(e.target.closest('button'))return;
     var sx=e.clientX,sy=e.clientY,ox=el.offsetLeft,oy=el.offsetTop;
     h.setPointerCapture(e.pointerId);
     function mv(ev){
-      el.style.left=Math.max(0,Math.min(window.innerWidth-80,ox+ev.clientX-sx))+'px';
-      el.style.top=Math.max(0,Math.min(window.innerHeight-30,oy+ev.clientY-sy))+'px';
+      el.style.left=deskClamp(ox+ev.clientX-sx,0,window.innerWidth-el.offsetWidth)+'px';
+      el.style.top=deskClamp(oy+ev.clientY-sy,deskTop(),window.innerHeight-30)+'px';
     }
     function up(){h.removeEventListener('pointermove',mv);h.removeEventListener('pointerup',up);}
     h.addEventListener('pointermove',mv);h.addEventListener('pointerup',up);

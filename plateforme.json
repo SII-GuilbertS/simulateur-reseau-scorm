@@ -1,0 +1,12 @@
+{
+  "id": "reseau",
+  "nom": "Atelier Réseau",
+  "version": "2.4.0",
+  "nouveautes": "Import des projets Filius : « Ouvrir » accepte les fichiers .fls (réseau, adresses et services), avec la liste de ce qui reste à vérifier.",
+  "entree": "dist/reseau.html",
+  "lecteur": "dist/eleve.html",
+  "fichiers": ["dist/reseau.html", "dist/eleve.html"],
+  "type_projet": "atelier-reseau",
+  "version_schema": 1,
+  "exports": ["iframe", "html", "scorm"]
+}
