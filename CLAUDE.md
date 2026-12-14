@@ -158,7 +158,8 @@ dans Chrome et dans Node) et interprète les instructions de XMLEncoder. Pièges
 
 Correspondances : ordinateur avec service web, DNS ou DHCP → serveur ; Gateway → box ; modem → switch ; liaison
 sans fil vers un switch → câble ; la passerelle d'un routeur → route par défaut ; pages web → texte (`htmlMode`
-faux : le navigateur de l'élève n'affiche que du texte, et rien du fichier n'est exécuté) ; noms débarrassés des
+faux : rien du HTML du fichier n'est affiché ni exécuté ; le reprendre en Mode HTML, affiché sans script depuis
+la version 2.4.0, reste possible) ; noms débarrassés des
 caractères HTML. Les postes en DHCP demandent une adresse à l'import (`settle`) ; les positions sont écartées
 (`spread`). Ce qui n'est pas repris est listé dans le rapport (table `NOTES`) : toute nouvelle limite s'y ajoute.
 
@@ -204,7 +205,7 @@ change, mettre à jour le hook en plus de cette documentation.
 
 **À lancer après chaque modification du moteur.**
 
-## Tests navigateur : `npm --prefix tests/e2e test` → 102 tests (83 du builder, 19 de la plateforme)
+## Tests navigateur : `npm --prefix tests/e2e test` → 104 tests (85 du builder, 19 de la plateforme)
 
 Suite Playwright dans `tests/e2e/` (`npm --prefix tests/e2e ci` la première fois), avec le Chrome du
 poste. Elle couvre ce que `sim-tests.js` n'exécute pas : import et export depuis l'interface du builder,
@@ -216,7 +217,8 @@ d'adressage de l'énoncé et du corrigé enseignant, l'ordre de la liste des obj
 le pointeur câble et les touches Échap et Suppr, le contrôle du départ élève (bandeau, pastilles de panne P1/P2 sur le schéma, état des objectifs), le builder vierge à l'ouverture et l'alerte avant fermeture sans enregistrement, un câble débranché puis rebranché par le professeur en vue Essai (compté seulement au switch indiqué), la vue Corrigé où terminal et navigateur ne marquent aucun point, le contrôle du corrigé (pastille de l'en-tête, tableau, commande rejouée dans le terminal, corrigé incomplet signalé, panne sans effet signalée, panne d'adresse sur un poste en DHCP mesurée sur le réseau), l'appareil « à ajouter par l'élève » (case de la fiche, pastille, Ctrl+Z, absent des vues Départ élève et Essai et de l'export, ajouté par l'élève), le bandeau du bas (Journal, Paquets, Activité ; replié, déplié, sans boutons de mode), la sauvegarde automatique de l'élève quelques secondes après une modification, Ctrl+Z et Ctrl+Y chez l'élève et dans le builder (suppression, déplacement, câble, poste ajouté, adresse), l'indice d'un objectif (proposé selon l'objectif et sa panne, modifiable, affiché à l'élève), le DHCP depuis la fiche d'un poste, le bureau d'un appareil (double-clic ; terminal et
 navigateur en fenêtre, une session par appareil, chez l'élève et dans le builder ; services réglés dans le
 bureau : Ctrl+Z, état laissé par le professeur reçu par l'élève, panne « service arrêté » réparée et conservée
-après rechargement), la connexion WiFi (SSID suivi dans le builder, mot de passe
+après rechargement), une page web en Mode HTML (même rendu en vue Test et chez l'élève, image du serveur,
+aucun script exécuté, contenu intact dans les exports HTML, SCORM et l'aperçu), la connexion WiFi (SSID suivi dans le builder, mot de passe
 faux puis corrigé chez l'élève), l'assistant
 « Nouvelle activité » et la fenêtre Variante jusqu'à l'élève (choix de pannes combinés), la souris sur le schéma
 (suite « Souris sur le schéma » : appareil glissé depuis la palette, déplacement d'un appareil avec ses câbles,
@@ -290,7 +292,13 @@ L'adresse IP d'un poste reste réglable dans la fiche. Le code est dans `src/sim
 APPAREILS`, fonctions `desk*`), partagé par le builder et l'élève ; son CSS est injecté au premier affichage.
 Chaque appareil garde sa session (historique, sortie, page). Une commande lancée depuis une fenêtre passe par
 `termRun(raw, devId)`, avec `_termOut` pointant vers la sortie de la fenêtre ; le navigateur appelle
-`browGo(devId, url, conteneur)`.
+`browGo(devId, url, conteneur)`, la même fonction dans le builder et chez l'élève.
+
+**Pages en Mode HTML** : leur contenu vient d'un scénario qui peut être partagé. `browFrame` (`src/sim-ui.js`)
+l'affiche dans une `iframe` à `sandbox` vide (aucun script, formulaire ni fenêtre ; liens sans effet grâce à
+`<base target="_blank">`) : ne jamais ajouter `allow-scripts` ni `allow-same-origin`, ni insérer ce contenu dans la
+page. De même, les exports du builder écrivent le scénario dans un `<script>` avec `_scriptJson` (chevrons ouvrants
+échappés) et l'insèrent avec `_fill` (les `$` du contenu restent tels quels).
 
 **Mode unique : chantier terminé**, fusionné dans `master` le 15 novembre 2026 (clic et fiche uniques,
 boutons de mode supprimés, bandeau repliable, sauvegarde temporisée, vue Corrigé non comptabilisée, Ctrl+Z chez
@@ -401,7 +409,7 @@ L'outil reste **autonome** (HTML/SCORM hors ligne) ; la plateforme ne reçoit qu
   libellés corrigés). Pour les relire : `pymupdf` est installé (`import fitz`), convertir chaque page en PNG
   (`page.get_pixmap(dpi=105).save(...)`) puis lire les images ; la police des PDF ne rend ni les émojis ni
   ↶ ↷ (carrés noirs) : écrire le nom du bouton en toutes lettres dans `tools/gen_docs.py`.
-- **Résultat de la dernière session** : version 2.0 (tag `v2.0`), 412 tests unitaires et 56 tests navigateur. Version 2.1 (tag `v2.1`) : 453 et 77, documentation, README et site refaits. Après la refonte de l'interface : 412 et 73 ; après l'assistant (difficulté 1-3, postes à ajouter) : 422 et 74 ; après le routage (étape 3) : 428 et 76 ; après le type Réseau Internet (étape 4) : 453 et 77. Après l'import Filius : 471 et 81, puis 102 avec le branchement plateforme (version 2.4.0).
+- **Résultat de la dernière session** : version 2.0 (tag `v2.0`), 412 tests unitaires et 56 tests navigateur. Version 2.1 (tag `v2.1`) : 453 et 77, documentation, README et site refaits. Après la refonte de l'interface : 412 et 73 ; après l'assistant (difficulté 1-3, postes à ajouter) : 422 et 74 ; après le routage (étape 3) : 428 et 76 ; après le type Réseau Internet (étape 4) : 453 et 77. Après l'import Filius : 471 et 81, puis 104 avec le branchement plateforme et le Mode HTML (version 2.4.0).
   Point connu : `reseau-lycee` affiche « P7 sans points » dans l'onglet Contrôle (panne sans objectif de réparation).
 
 ## Scénarios

@@ -989,6 +989,10 @@ function deskInit(){
     '.abody .bbar input{flex:1;min-width:0;border:1px solid #4a5568;border-radius:12px;padding:3px 10px;font-family:"Courier New",monospace;font-size:12px;background:#1a202c;color:#e2e8f0}'+
     '.abody .bbar button{border:none;border-radius:6px;background:#2b6cb0;color:#fff;padding:3px 10px;font-size:12px;font-weight:600;cursor:pointer}'+
     '.abody .bcont{user-select:text}'+
+    '.bpage.bframed{display:flex;flex-direction:column;height:100%;box-sizing:border-box}'+
+    '.bframe{flex:1;width:100%;min-height:120px;border:0;background:#fff}'+
+    // Fenêtre en arrière-plan : le clic doit l'atteindre (le cadre le garderait) pour la mettre au premier plan.
+    '.dwin:not(.focus) .bframe{pointer-events:none}'+
     '.abody .dnote{flex-shrink:0;padding:4px 8px;background:#744210;color:#fefcbf;font-size:11px}'+
     '.desk-dock{position:fixed;display:flex;gap:6px;flex-wrap:wrap;z-index:899}'+
     '.desk-chip{background:#2d3748;color:#e2e8f0;border:none;border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25);font-family:inherit}'+
@@ -1199,7 +1203,51 @@ function deskUncounted(body){
 }
 function deskBrowse(id){
   var s=deskSess(id);
-  if(typeof browGo==='function')browGo(id,s.url,s.bc);
+  browGo(id,s.url,s.bc);
+}
+/* Page en « Mode HTML ». Son contenu vient d'un scénario qui peut être partagé : il est affiché dans
+   un cadre isolé, sans aucune permission (pas de script, de formulaire, de fenêtre ni d'accès à la
+   page de l'activité). Ne jamais ajouter allow-scripts ni allow-same-origin, ni insérer ce contenu
+   dans la page. <base target="_blank"> rend les liens sans effet (fenêtres bloquées) : on ne sort pas
+   du réseau simulé. Pas de balise body écrite ici : les exports cherchent la première du fichier. */
+function browFrame(res){
+  var f=document.createElement('iframe');
+  f.className='bframe';
+  f.setAttribute('sandbox','');
+  f.setAttribute('referrerpolicy','no-referrer');
+  f.setAttribute('title','Page web : '+res.title);
+  f.srcdoc='<!DOCTYPE html><meta charset="utf-8"><base target="_blank"><style>'+
+    'body{margin:0;font:13px/1.6 "Segoe UI",Arial,sans-serif;color:#2d3748;background:#fff;overflow-wrap:break-word}'+
+    'h1{font-size:1.15em;color:#2b6cb0}img{max-width:100%;height:auto;border-radius:4px;margin:4px 0}'+
+    '</style>'+resolveFileRefs(res.content,res.serverFiles);
+  return f;
+}
+// Navigateur du bureau d'un appareil : bc est la zone où la page s'affiche. Même fonction dans le
+// builder et chez l'élève : le professeur voit en vue Test ce que verra l'élève.
+function browGo(devId,url,bc){
+  if(!devId){bc.innerHTML='<div class="berr">⚠️ Choisissez un appareil source.</div>';return;}
+  if(!url){bc.innerHTML='<div class="berr">⚠️ Entrez une URL.</div>';return;}
+  var res=simHTTP(devId,url);
+  if(res.domain&&res.ip)addLog('DNS '+res.domain+' → '+res.ip,'info');
+  var d=S.devs[devId];
+  var srcIP=(mainIface(d)||{}).ip||d.name;
+  if(res.ok){
+    bc.innerHTML='<div class="bpage'+(res.htmlMode?' bframed':'')+'">'+
+      '<div class="bmeta">'+(res.domain?'🌐 '+esc(res.domain)+' ('+esc(res.ip)+') — ':'')+
+      'Serveur : '+esc(res.server)+'</div>'+
+      '<h1>'+esc(res.title)+'</h1>'+
+      (res.htmlMode?'':'<p>'+esc(res.content).replace(/\n/g,'<br>')+'</p>')+'</div>';
+    if(res.htmlMode)bc.querySelector('.bpage').appendChild(browFrame(res));
+    addLog('HTTP '+url+' depuis '+d.name+' : 200 OK','ok');
+    addPacket('HTTP GET',srcIP,res.ip,'GET '+url+' → 200 OK',true);
+    if(res.path)animPath(res.path);
+    if(res.domain)checkDynamicObjective('dns_success',{from:d.name,fromId:devId,domain:res.domain});
+    checkDynamicObjective('http_success',{from:d.name,fromId:devId,url:url});
+  } else {
+    bc.innerHTML='<div class="berr">❌ '+esc(url)+'<br><br>'+esc(res.reason)+'</div>';
+    addLog('HTTP '+url+' ÉCHEC : '+res.reason,'err');
+    addPacket('HTTP GET',srcIP,'?','GET '+url+' → '+res.reason,false);
+  }
 }
 // Ajoute les applications de l'appareil en tête de sa fiche.
 function deskPropsApps(id){
