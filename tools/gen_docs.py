@@ -164,7 +164,7 @@ def page_template(canvas, doc):
     canvas.restoreState()
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  DOC PROF  v2.1
+#  DOC PROF  v2.4
 # ══════════════════════════════════════════════════════════════════════════════
 def build_prof(out_path):
     doc = SimpleDocTemplate(out_path, pagesize=A4,
@@ -173,7 +173,7 @@ def build_prof(out_path):
     doc._badge       = 'Mode Constructeur'
     doc._title       = 'Guide Enseignant'
     doc._tagline     = 'Créer et déployer des activités réseau sur Moodle'
-    doc._subtitle    = 'Documentation v2.1'
+    doc._subtitle    = 'Documentation v2.4'
     doc._subnote     = 'Outil pédagogique pour l\'enseignement des réseaux informatiques'
     doc._headertitle = 'Guide Enseignant'
     doc._hdr_color   = NAVY
@@ -254,7 +254,11 @@ def build_prof(out_path):
         Paragraph('• <b>Ouverture et fermeture</b> : le builder s\'ouvre toujours <b>vierge</b>. Un travail se reprend avec '
                   '<b>Ouvrir</b> (fichier scénario .json) et se garde avec <b>Enregistrer</b>, dans le bouton Menu. Si vous fermez '
                   'l\'onglet sans avoir enregistré vos dernières modifications, le navigateur vous prévient. Les exports '
-                  'SCORM, HTML et énoncé ne remplacent pas cet enregistrement.', BODY_L),
+                  'SCORM, HTML et énoncé ne remplacent pas cet enregistrement. <b>Ouvrir</b> accepte aussi un projet '
+                  'Filius (voir 2.6).', BODY_L),
+        Paragraph('• <b>Pages web en Mode HTML</b> : dans le bureau d\'un serveur web, cochez « Mode HTML » pour écrire la '
+                  'page avec des balises et des images. Le navigateur simulé l\'affiche de la même façon chez vous et chez '
+                  'l\'élève, sans jamais exécuter de script ; les liens de la page sont sans effet.', BODY_L),
         Paragraph('2.1.1 Trois vues du schéma', H2),
         Paragraph("Trois boutons, dans la barre, montrent le même réseau sous trois angles. Les exports partent "
                   "toujours du corrigé, quelle que soit la vue affichée.", BODY),
@@ -512,6 +516,21 @@ def build_prof(out_path):
         Paragraph('• L\'objectif « Route existante » vérifie la route d\'un routeur vers un réseau, et peut imposer le routeur '
                   'suivant (une adresse ou « l\'adresse de… »).', BODY_L),
         Spacer(1, 4),
+        CondPageBreak(75*mm),
+        Paragraph('2.6 Importer un projet Filius', H2),
+        Paragraph('<b>Ouvrir</b>, dans le bouton Menu, accepte aussi un projet Filius (fichier <b>.fls</b>). Une fenêtre '
+                  'liste d\'abord ce qui est <b>repris</b> et ce qui reste <b>à vérifier</b> : le réseau en cours n\'est '
+                  'remplacé que si vous cliquez sur <b>Importer</b>. L\'import fonctionne sans connexion internet.', BODY),
+        Paragraph('• <b>Repris</b> : les appareils, les liaisons, les adresses, les serveurs web (texte des pages), DNS '
+                  '(adresses) et DHCP, les routes, le routage RIP, les cadres et les textes. Un ordinateur qui porte un '
+                  'service devient un serveur ; une passerelle domestique devient une box.', BODY_L),
+        Paragraph('• <b>Non simulé</b> : messagerie, autres applications, pare-feu, redirection de ports, NAT, résolution '
+                  'DNS récursive, ordinateur servant de routeur, serveur DHCP sur un routeur. Un modem devient un switch, '
+                  'une liaison sans fil vers un switch devient un câble.', BODY_L),
+        Paragraph('• Des images et de la mise en forme des pages web, seul le texte est conservé.', BODY_L),
+        callout('Un projet Filius ne contient ni objectifs ni pannes : l\'activité importée est vide. Vérifiez le réseau '
+                '(ping, navigateur), puis ajoutez objectifs et pannes dans le bandeau Évaluation.', TIP, '💡'),
+        Spacer(1, 4),
     ]
 
     # 3. Scénarios
@@ -530,7 +549,7 @@ def build_prof(out_path):
         ['scenarios/reseau-entreprise.json','Réseau Entreprise — Serveur en panne', 'Term. / BTS',   '7 / 60%'],
         ['scenarios/reseau-lycee.json',     'Réseau Lycée — Diagnostic complet',    'NSI / BTS SIO', '21 / 65%'],
     ]
-    sw = [58*mm, 52*mm, 24*mm, CONTENT_W-134*mm]
+    sw = [63*mm, 48*mm, 24*mm, CONTENT_W-135*mm]
     srows_p = [[Paragraph(r[0], MONO if i>0 else CELL_B),
                 Paragraph(r[1], CELL), Paragraph(r[2], CELL), Paragraph(r[3], CELL)]
                for i, r in enumerate(sc_rows)]
@@ -597,7 +616,7 @@ def build_prof(out_path):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  DOC ELEVE  v2.1
+#  DOC ELEVE  v2.4
 # ══════════════════════════════════════════════════════════════════════════════
 def build_eleve(out_path):
     doc = SimpleDocTemplate(out_path, pagesize=A4,
@@ -606,7 +625,7 @@ def build_eleve(out_path):
     doc._badge       = 'Activité élève'
     doc._title       = 'Guide Élève'
     doc._tagline     = 'Apprendre les réseaux en simulant les protocoles TCP/IP'
-    doc._subtitle    = 'Guide élève v2.1'
+    doc._subtitle    = 'Guide élève v2.4'
     doc._subnote     = 'Activité pédagogique — Lycée'
     doc._headertitle = 'Guide Élève'
     doc._hdr_color   = DGREEN

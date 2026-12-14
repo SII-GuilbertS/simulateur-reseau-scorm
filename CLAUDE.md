@@ -400,7 +400,7 @@ L'outil reste **autonome** (HTML/SCORM hors ligne) ; la plateforme ne reçoit qu
   au commit tant qu'elle n'est pas remise à jour sur `master`.
 - **Tests navigateur** : `importScenarioFile` (dans `builder.spec.js`) attend la fin réelle d'un import ; un
   clic dans le menu ☰ avant la fin est annulé par l'import (cause d'expirations intermittentes d'une minute).
-- **Documentation à jour en v2.1** (18 novembre 2026) : `docs/*.pdf` (via `tools/gen_docs.py`), `README.md`,
+- **Documentation à jour en v2.4** (14 décembre 2026, avec l'import Filius ; captures inchangées depuis la 2.1) : `docs/*.pdf` (via `tools/gen_docs.py`), `README.md`,
   `site/index.html` et les deux captures de `site/assets/` décrivent le mode unique, le bureau des appareils,
   les trois vues, le contrôle du corrigé, l'appareil « à ajouter par l'élève », les pannes notées, la difficulté 1-3,
   le type « Réseau Internet » et le routage statique. Les captures
